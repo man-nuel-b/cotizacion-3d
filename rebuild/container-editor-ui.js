@@ -66,7 +66,7 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
   surfaceCard.id='surface-inspector-card';surfaceCard.className='inspector-card';
   const surfaceTitle=document.createElement('h3');surfaceTitle.textContent='Revestimiento de superficie';
   const surfaceMaterialLabel=document.createElement('label');surfaceMaterialLabel.textContent='Terminación';
-  const surfaceMaterialSelect=document.createElement('select');
+  const surfaceMaterialSelect=document.createElement('select');surfaceMaterialSelect.id='surface-finish-select';
   surfaceMaterialSelect.add(new Option('Sin revestimiento adicional',''));
   surfaceMaterialLabel.append(surfaceMaterialSelect);
   const surfaceSize=document.createElement('p');surfaceSize.className='tiny';
