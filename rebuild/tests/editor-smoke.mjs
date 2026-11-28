@@ -1108,3 +1108,70 @@ test('BAT V4.19: editor eléctrico en mm aplica muro, tabique y cielo sin perder
     assert.deepEqual(errors,[],errors.join('\n'));
   }finally{if(fixture)await close(fixture);}
 });
+
+test('BAT V4.20: ruta eléctrica manual con circuito y longitudes persistentes', {timeout:180000},async()=>{
+  let fixture;
+  try{
+    fixture=await prepare();
+    const {page,errors}=fixture;
+    await page.locator('#electrical-tools summary').first().click();
+    await page.locator('#electric-mount').selectOption('wall');
+    await page.locator('#electric-manual-type').selectOption('outlet');
+    await page.locator('#electric-face').selectOption('A');
+    await page.locator('#electric-u-mm').fill('2400');
+    await page.locator('#electric-v-mm').fill('420');
+    await page.locator('#electric-apply-exact').click();
+    await page.locator('#electrical-route-tools summary').click();
+    await page.locator('#electric-route-destination').selectOption('el-1');
+    await page.locator('#electric-route-circuit').selectOption('C2');
+    await page.locator('#electric-route-conductors').selectOption('3');
+    await page.locator('#electric-route-save').click();
+    let value=await page.evaluate(()=>window.Container3D.getState());
+    assert.equal(value.electrical.routes?.length,1);
+    assert.equal(value.electrical.routes[0].circuitId,'C2');
+    assert.match(await page.locator('#electric-route-summary').innerText(),/ducto/);
+    await page.locator('#electric-route-waypoints').fill('0, 2.20, -0.60');
+    await page.locator('#electric-route-save').click();
+    value=await page.evaluate(()=>window.Container3D.getState());
+    assert.equal(value.electrical.routes[0].waypoints.length,1);
+    const imported=await page.evaluate(s=>window.Container3D.setState(s),value);
+    assert.equal(imported.ok,true,imported.error);
+    assert.equal((await page.evaluate(()=>window.Container3D.getState())).electrical.routes[0].waypoints.length,1);
+    assert.deepEqual(errors,[],errors.join('\n'));
+  }finally{if(fixture)await close(fixture);}
+});
+
+test('BAT V4.21: cinco capas en pared, espesores y cubicación sin duplicar acabados', {timeout:180000},async()=>{
+  let fixture;
+  try{
+    fixture=await prepare();
+    const {page,errors}=fixture;
+    await page.locator('[data-edit-surface="wall:A"]').click();
+    await page.locator('#wall-assembly-inspector summary').click();
+    await page.locator('#wall-assembly-role').selectOption('structure');
+    await page.locator('#wall-assembly-code').selectOption('P10');
+    await page.locator('#wall-assembly-thickness').fill('60');
+    await page.locator('#wall-assembly-apply').click();
+    await page.locator('#wall-assembly-role').selectOption('insulation');
+    await page.locator('#wall-assembly-code').selectOption('P21');
+    await page.locator('#wall-assembly-thickness').fill('50');
+    await page.locator('#wall-assembly-apply').click();
+    await page.locator('#wall-assembly-role').selectOption('interior');
+    await page.locator('#wall-assembly-code').selectOption('P30');
+    await page.locator('#wall-assembly-thickness').fill('15');
+    await page.locator('#wall-assembly-apply').click();
+    const {state,takeoff}=await page.evaluate(()=>({
+      state:window.Container3D.getState(),takeoff:window.Container3D.getConstructionTakeoff()
+    }));
+    assert.equal(state.finishes.wallAssemblies.A.length,3);
+    assert.equal(state.finishes.interiorWalls.A,'P30');
+    assert.equal(takeoff.wallAssemblies.faces.A.totalThicknessMm,125);
+    assert.equal(takeoff.wallAssemblies.byCodeM2.P10,takeoff.walls.A.netAreaM2);
+    assert.equal(takeoff.wallAssemblies.byCodeM2.P30,undefined);
+    const imported=await page.evaluate(s=>window.Container3D.setState(s),state);
+    assert.equal(imported.ok,true,imported.error);
+    assert.deepEqual((await page.evaluate(()=>window.Container3D.getState())).finishes.wallAssemblies.A,
+      state.finishes.wallAssemblies.A);
+    assert.deepEqual(errors,[],errors.join('\n'));
+  }finally{if(fixture)await close(fixture);}
+});
