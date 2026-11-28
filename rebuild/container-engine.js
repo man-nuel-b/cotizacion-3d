@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CATALOG, CATALOG_BY_CODE } from './container-catalog.js?v=4.21';
+import { isCeilingInteriorFinish } from './ceiling-interior.js?v=4.21.1';
 import { WALL_LAYER_COLORS, WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly } from './wall-assembly.js?v=4.21';
 import { createObjectModel, makeFinishMaterial } from './container-object-models.js?v=4.18';
 import { validateExteriorZone, sanitizeExteriorZones } from './exterior-finish-zones.js?v=4.18';
@@ -697,10 +698,10 @@ function build() {
     walls.push({ group, mat: wmat, n: new THREE.Vector3(...f.n), half, hidden: false, roof: false, face: key });
   }
 
-  const rmat = state.finishes.ceiling ?
-    makeFinishMaterial(THREE, state.finishes.ceiling, matObj => owned.push(matObj), t => ownedTextures.push(t), Math.max(1, L / 1.2), Math.max(1, W / 1.2)) :
-    paint.clone();
-  if (!state.finishes.ceiling) owned.push(rmat);
+  // Cubierta EXTERIOR: siempre conserva el material base del contenedor.
+  // Nunca renderizar aquí el acabado de cielo interior.
+  const rmat = paint.clone();
+  owned.push(rmat);
   const rl = L - 0.2, rw = W - 0.2;
   const roof = wallPanels(rl, rw, [], rmat);
   roof.traverse(node => { if (node.isMesh && node.userData.isPanel) node.userData.isRoof = true; });
@@ -710,6 +711,26 @@ function build() {
   roof.position.set(0, totalH - WALL + 0.0005, -rw / 2);
   root.add(roof);
   walls.push({ group: roof, mat: rmat, n: new THREE.Vector3(0, 1, 0), half: 0, hidden: false, roof: true });
+
+  // Cielo INTERIOR: plano independiente, cara visible hacia abajo, bajo la cubierta.
+  // No pertenece al grupo roof: al ocultar la techumbre en la vista interior,
+  // el revestimiento interior continúa visible desde debajo.
+  if (state.finishes.ceiling) {
+    const interiorCeilingMaterial = makeFinishMaterial(
+      THREE, state.finishes.ceiling, material => owned.push(material),
+      texture => ownedTextures.push(texture), Math.max(1, rl / 1.2), Math.max(1, rw / 1.2));
+    interiorCeilingMaterial.side = THREE.FrontSide;
+    const interiorCeiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(rl, rw), interiorCeilingMaterial);
+    interiorCeiling.name = 'interior_ceiling_finish';
+    interiorCeiling.rotation.x = Math.PI / 2; // Normal -Y: cara del cielo hacia el recinto
+    interiorCeiling.position.set(0, totalH - WALL - 0.018, 0);
+    interiorCeiling.userData.isRoof = true; // Inspector de cielo con clic desde dentro
+    interiorCeiling.userData.isInteriorCeiling = true;
+    interiorCeiling.userData.ceilingCode = state.finishes.ceiling;
+    interiorCeiling.receiveShadow = true;
+    root.add(interiorCeiling);
+  }
 
   // Tabiques reales: montantes, rieles, aislación opcional y placas independientes.
   // Los vanos se abren en las capas físicas, no solo en la fórmula de m².
@@ -1032,6 +1053,17 @@ const api = {
   getInteriorClearance() { return interiorClearance(profileThicknessFor()); },
 
   getConstructionTakeoff() { return computeWallTakeoff(state); },
+  getCeilingFinishInfo() {
+    const mesh = root.getObjectByName('interior_ceiling_finish');
+    return {
+      code: state.finishes.ceiling,
+      placement: 'interior',
+      meshPresent: !!mesh,
+      yM: mesh?.position.y ?? null,
+      roofTopM: FLOOR + state.H,
+      facesDown: !!mesh && Math.abs(mesh.rotation.x-Math.PI/2)<1e-8
+    };
+  },
   detectBathRoomAt(x, z) {
     return detectRectangularRoomAt({x,z}, state, profileThicknessFor());
   },
@@ -1412,14 +1444,24 @@ const api = {
     if(role==='interior'&&state.finishes.interiorWalls[face]===old.code)state.finishes.interiorWalls[face]=null;
     build();return {ok:true};
   },
+  setCeilingInteriorFinish(code) {
+    if (code !== null && !isCeilingInteriorFinish(code)) {
+      return { ok: false, error: 'Elige un revestimiento apto para cielo interior; no una fachada exterior' };
+    }
+    state.finishes.ceiling = code;
+    build();
+    return { ok: true, code, surface: 'interior-ceiling' };
+  },
   setFinish(code, face = 'A') {
     const entry = CATALOG_BY_CODE[code]; if (!entry) return { ok: false, error: 'Código inexistente' };
+    // El selector de techo debe modificar solo el plano interior, nunca la cubierta exterior.
+    if (face === 'roof' || face === 'main' || face === 'ceiling') return this.setCeilingInteriorFinish(code);
+    if (entry.mode === 'ceiling') return this.setCeilingInteriorFinish(code);
     // Las terminaciones interiores se enrutan a la capa correcta en lugar de
     // rechazarlas cuando un control antiguo llama setFinish directamente.
     if (entry.mode === 'wall-interior-finish') return this.setInteriorWallFinish(face, code);
     if (entry.mode === 'floor') state.finishes.floor = code;
     else if (entry.mode === 'skirting') state.finishes.skirting = code;
-    else if (entry.mode === 'ceiling') state.finishes.ceiling = code;
     else if (entry.mode === 'wall-exterior-finish') {
       if (!FACES[face]) return { ok: false, error: 'Selecciona una cara válida' };
       state.finishes.walls[face] = code;
@@ -1452,7 +1494,7 @@ const api = {
   clearInteriorWallFinish(face) { return this.setInteriorWallFinish(face, null); },
 
   clearSurfaceFinish(kind, face = 'A') {
-    if (kind === 'roof') state.finishes.ceiling = null;
+    if (kind === 'roof') return this.setCeilingInteriorFinish(null);
     else if (kind === 'wall') {
       if (!FACES[face]) return { ok: false, error: 'Cara de muro inválida' };
       state.finishes.walls[face] = null;
@@ -1846,7 +1888,7 @@ const api = {
         throw Error('Acabados de muros inválidos');
       }
       const validFinish = (code, modes) => code == null || modes.includes(CATALOG_BY_CODE[code]?.mode);
-      if (!validFinish(finishes.floor, ['floor']) || !validFinish(finishes.ceiling, ['ceiling']) ||
+      if (!validFinish(finishes.floor, ['floor']) || (finishes.ceiling != null && !isCeilingInteriorFinish(finishes.ceiling)) ||
           !validFinish(finishes.skirting, ['skirting'])) {
         throw Error('Códigos de acabados incompatibles');
       }

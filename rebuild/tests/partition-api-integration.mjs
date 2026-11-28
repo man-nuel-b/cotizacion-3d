@@ -15,6 +15,7 @@ import { CATALOG, CATALOG_BY_CODE } from '../container-catalog.js';
 import { defaultElectricalConfig, sanitizeElectricalConfig } from '../electrical-project-config.js';
 import { validateExteriorZone, sanitizeExteriorZones } from '../exterior-finish-zones.js';
 import { WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly } from '../wall-assembly.js';
+import { isCeilingInteriorFinish } from '../ceiling-interior.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = fs.readFileSync(path.join(root, 'container-engine.js'), 'utf8');
@@ -68,7 +69,7 @@ function fixture() {
     validDimensions(L, W, H) { return L >= 2 && L <= 25 && W >= 1 && W <= 5 && H >= 1.8 && H <= 5; },
     markChanged() { buildCount++; return { ok: true }; },
     CATALOG, CATALOG_BY_CODE, defaultElectricalConfig, sanitizeElectricalConfig, validateExteriorZone, sanitizeExteriorZones,
-    WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly,
+    WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly, isCeilingInteriorFinish,
     interiorClearance, resolvePartitionGeometry,
     resolveRotatedPartition, validateInteriorDoor, validatePartitionSpecification,
     computeWallTakeoff, withOpeningReinforcement, validateSharedWallRegion, validateBathFloor, detectRectangularRoomAt, classifyPartitionJunction,
@@ -716,4 +717,24 @@ test('V4.21: API del muro agrega y elimina capas con acabado sincronizado',()=>{
   assert.equal(state.finishes.interiorWalls.A,null);
   const invalid=api.setWallAssemblyLayer('A','structure','P59',50);
   assert.equal(invalid.ok,false);
+});
+
+test('V4.21.1: API aplica acabados interiores al cielo y no cambia las cuatro fachadas',()=>{
+  const {api,state}=fixture();
+  good(api.setCeilingInteriorFinish('P30'));
+  assert.equal(state.finishes.ceiling,'P30');
+  assert.equal(state.finishes.walls.A,null);
+  assert.equal(state.finishes.interiorWalls.A,null);
+  assert.ok(Math.abs(api.getConstructionTakeoff().ceilingInterior.byCodeM2.P30-14.4)<1e-8);
+  assert.equal(api.setCeilingInteriorFinish('P54').ok,false);
+  assert.equal(state.finishes.ceiling,'P30');
+  good(api.setFinish('P16'));
+  assert.equal(state.finishes.ceiling,'P16');
+  good(api.setFinish('P35','roof'));
+  assert.equal(state.finishes.ceiling,'P35');
+  const copy=api.getState(),another=fixture();
+  good(another.api.setState(copy));
+  assert.equal(another.api.getState().finishes.ceiling,'P35');
+  good(api.clearSurfaceFinish('roof'));
+  assert.equal(state.finishes.ceiling,null);
 });

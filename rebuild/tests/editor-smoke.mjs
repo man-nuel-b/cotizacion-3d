@@ -1175,3 +1175,49 @@ test('BAT V4.21: cinco capas en pared, espesores y cubicación sin duplicar acab
     assert.deepEqual(errors,[],errors.join('\n'));
   }finally{if(fixture)await close(fixture);}
 });
+
+test('BAT V4.21.1: cielo usa revestimiento INTERIOR bajo cubierta y conserva roof exterior', {timeout:180000},async()=>{
+  let fixture;
+  try {
+    fixture=await prepare();
+    const {page,errors}=fixture;
+    const baseline=await page.evaluate(()=>window.Container3D.getRoofBounds());
+    await page.locator('[data-edit-surface="roof:main"]').click();
+    const selector=page.locator('#surface-finish-select');
+    await selector.waitFor({state:'visible'});
+    assert.equal(await selector.locator('option[value="P30"]').count(),1);
+    assert.equal(await selector.locator('option[value="P35"]').count(),1);
+    assert.equal(await selector.locator('option[value="P16"]').count(),1);
+    assert.equal(await selector.locator('option[value="P54"]').count(),0);
+    assert.match(await page.locator('#surface-inspector-card').innerText(),/Cielo interior/);
+    assert.equal(await page.locator('#exterior-zone-inspector').isVisible(),false);
+    await selector.selectOption('P30');
+    let detail=await page.evaluate(()=>({
+      state:window.Container3D.getState(),
+      roof:window.Container3D.getRoofBounds(),
+      ceiling:window.Container3D.getCeilingFinishInfo(),
+      takeoff:window.Container3D.getConstructionTakeoff()
+    }));
+    assert.equal(detail.state.finishes.ceiling,'P30');
+    assert.equal(detail.state.finishes.walls.A,null);
+    assert.equal(detail.ceiling.placement,'interior');
+    assert.equal(detail.ceiling.meshPresent,true);
+    assert.equal(detail.ceiling.facesDown,true);
+    assert.ok(detail.ceiling.yM<detail.ceiling.roofTopM);
+    assert.equal(detail.takeoff.ceilingInterior.byCodeM2.P30,detail.state.L*detail.state.W);
+    assert.ok(Math.abs(detail.roof.maxY-baseline.maxY)<.001);
+    const rejected=await page.evaluate(()=>window.Container3D.setCeilingInteriorFinish('P54'));
+    assert.equal(rejected.ok,false);
+    assert.equal((await page.evaluate(()=>window.Container3D.getState())).finishes.ceiling,'P30');
+    const copy=JSON.parse(JSON.stringify(detail.state));
+    assert.equal((await page.evaluate(s=>window.Container3D.setState(s),copy)).ok,true);
+    assert.equal((await page.evaluate(()=>window.Container3D.getState())).finishes.ceiling,'P30');
+    await selector.selectOption('');
+    detail=await page.evaluate(()=>({
+      state:window.Container3D.getState(),ceiling:window.Container3D.getCeilingFinishInfo()
+    }));
+    assert.equal(detail.state.finishes.ceiling,null);
+    assert.equal(detail.ceiling.meshPresent,false);
+    assert.deepEqual(errors,[],errors.join('\n'));
+  }finally{if(fixture)await close(fixture);}
+});

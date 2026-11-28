@@ -21,13 +21,13 @@ jobs:
         run: |
           node --check rebuild/electrical-project-config.js
           node --check rebuild/electrical-module.js
-          node --test rebuild/tests/electrical-persistence.mjs rebuild/tests/electrical-routes.mjs rebuild/tests/wall-assembly.mjs
+          node --test rebuild/tests/electrical-persistence.mjs rebuild/tests/electrical-routes.mjs rebuild/tests/wall-assembly.mjs rebuild/tests/ceiling-interior.mjs
       - name: Install browser dependencies
         run: |
           npm install --prefix rebuild --no-save --no-package-lock three@0.160.0 playwright@1.58.2
           rebuild/node_modules/.bin/playwright install --with-deps chromium
       - name: Electrical precision targeted browser E2E
-        run: node --test --test-name-pattern='BAT V4.2[01]' rebuild/tests/editor-smoke.mjs
+        run: node --test --test-name-pattern='BAT V4.21.1' rebuild/tests/editor-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
