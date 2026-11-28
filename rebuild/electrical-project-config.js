@@ -1,3 +1,4 @@
+import { sanitizeElectricalRoutes } from './electrical-routes.js';
 export const ELECTRICAL_PROFILES = Object.freeze({
   basico:{label:'Básico',circuits:2,outletsPerRoom:2,lightsPerRoom:1,switchesPerRoom:1,cableFactor:1.25,laborHoursPerPoint:.45},
   estandar:{label:'Estándar',circuits:3,outletsPerRoom:4,lightsPerRoom:2,switchesPerRoom:1,cableFactor:1.30,laborHoursPerPoint:.55},
@@ -120,5 +121,9 @@ export function sanitizeElectricalConfig(raw,dims,openings=[],partitions=dims.pa
     if(issue)throw Error(issue);
     ids.add(id);points.push(p);
   }
-  return {profile,rooms,show,points};
+  // Proyectos anteriores no tienen routes. Conservar su forma sin cambios.
+  if(raw.routes===undefined)return {profile,rooms,show,points};
+  const routes=sanitizeElectricalRoutes(raw.routes,points,
+    {...dims,partitions,interiorDoors},electricalPointWorld);
+  return {profile,rooms,show,points,routes};
 }

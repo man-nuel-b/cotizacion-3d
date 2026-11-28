@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BAT-CUBIKEITOR V4.19 | Editor modular 3D</title>
+<title>BAT-CUBIKEITOR V4.21 | Editor modular 3D</title>
 <style>
 html, body{margin:0;height:100%;background:#dfe3e8;font-family:system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden}
 #view{position:fixed;inset:0}
@@ -260,7 +260,7 @@ body.inspector-docked #scene-hint{left:calc((100% - min(486px,40vw))/2);max-widt
 <div id="view"></div>
 <aside id="catalog-panel" aria-label="Catálogo técnico 3D">
   <div class="catalog-heading">
-    <strong>BAT-CUBIKEITOR <span style="color:#d78d12">V4.19</span></strong>
+    <strong>BAT-CUBIKEITOR <span style="color:#d78d12">V4.21</span></strong>
     <p>Catálogo de 70 partidas · selecciona un elemento y haz clic en el contenedor</p>
   </div>
   <div class="catalog-fields">
@@ -497,6 +497,38 @@ body.inspector-docked #scene-hint{left:calc((100% - min(486px,40vw))/2);max-widt
       <small id="electric-placement-status" class="tiny" role="status">Elige el tipo y la superficie. Haz clic o arrastra en 3D, o introduce las coordenadas exactas en mm.</small>
       <div id="electric-manual-list" class="electric-manual-list"></div>
       <button id="electric-clear-manual" type="button" class="alt">Quitar puntos manuales</button>
+      <details id="electrical-route-tools" class="electrical-tools">
+        <summary>V4.20 · Circuitos y canalizaciones 3D</summary>
+        <label>Punto de destino
+          <select id="electric-route-destination"></select>
+        </label>
+        <div class="electric-precision-grid">
+          <label>Circuito
+            <select id="electric-route-circuit">
+              <option value="C1">C1</option><option value="C2">C2</option>
+              <option value="C3">C3</option><option value="C4">C4</option>
+              <option value="C5">C5</option><option value="C6">C6</option>
+              <option value="C7">C7</option><option value="C8">C8</option>
+              <option value="C9">C9</option><option value="C10">C10</option>
+              <option value="C11">C11</option><option value="C12">C12</option>
+            </select>
+          </label>
+          <label>Conductores por tramo
+            <select id="electric-route-conductors">
+              <option value="2">2</option><option value="3" selected>3</option>
+              <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+            </select>
+          </label>
+        </div>
+        <label>Vértices intermedios (x, y, z en metros, uno por línea; opcional)
+          <textarea id="electric-route-waypoints" rows="3" placeholder="0, 2.2, -0.5&#10;1.5, 2.2, -0.5"></textarea>
+        </label>
+        <button id="electric-route-save" type="button">Generar / guardar recorrido</button>
+        <div id="electric-route-list" class="electric-manual-list"></div>
+        <strong id="electric-route-summary" class="tiny"></strong>
+        <small id="electric-route-feedback" class="tiny" role="status"></small>
+        <small class="tiny">Las líneas representan recorridos propuestos: por defecto pasan por la zona alta. Puedes introducir vértices para cambiar el trazado. El cálculo mide la polilínea, sin verificar soportes, cruces ni condiciones SEC.</small>
+      </details>
       <small class="tiny">Selecciona «Editar» en la lista para ajustar su ubicación milimétrica. U se mide desde un extremo del muro o tabique; V es altura desde piso. En cielo, U sigue el largo y V sigue el ancho. La cubicación distingue puntos manuales de la estimación automática.</small>
       <label>Especificación
         <select id="electric-profile">
@@ -586,6 +618,6 @@ body.inspector-docked #scene-hint{left:calc((100% - min(486px,40vw))/2);max-widt
     <div id="inspector-actions"></div>
   </footer>
 </aside>
-<script type="module" src="./container-engine.js?v=4.19"></script>
+<script type="module" src="./container-engine.js?v=4.21"></script>
 </body>
 </html>

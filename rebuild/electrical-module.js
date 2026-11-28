@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { summarizeElectricalRoutes, sanitizeElectricalRoutes } from './electrical-routes.js?v=4.20';
 import { ELECTRICAL_PROFILES, ELECTRICAL_POINT_SIZES, defaultElectricalConfig,
-  sanitizeElectricalConfig, validateElectricalPoint, electricalPointWorld, snapElectricalCoordinate } from './electrical-project-config.js?v=4.19';
-export { ELECTRICAL_PROFILES, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-project-config.js?v=4.19';
+  sanitizeElectricalConfig, validateElectricalPoint, electricalPointWorld, snapElectricalCoordinate } from './electrical-project-config.js?v=4.20';
+export { ELECTRICAL_PROFILES, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-project-config.js?v=4.20';
 
 // Estimador paramétrico preliminar: no sustituye proyecto SEC ni cálculo de cargas.
 export const DEFAULT_ELECTRICAL_PRICES = Object.freeze({
@@ -85,13 +86,17 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
   const uInput=$('electric-u-mm'),vInput=$('electric-v-mm'),snapSelect=$('electric-snap-mm');
   const exactSave=$('electric-apply-exact'),duplicate=$('electric-duplicate'),cancelEdit=$('electric-cancel-edit');
   const status=$('electric-placement-status'),manualList=$('electric-manual-list'),clear=$('electric-clear-manual');
+  const routeDestination=$('electric-route-destination'),routeCircuit=$('electric-route-circuit');
+  const routeConductors=$('electric-route-conductors'),routeWaypoints=$('electric-route-waypoints');
+  const routeSave=$('electric-route-save'),routeList=$('electric-route-list');
+  const routeSummary=$('electric-route-summary'),routeFeedback=$('electric-route-feedback');
   const canvas=renderer.domElement;
   const formatter=new Intl.NumberFormat('es-CL',{maximumFractionDigits:0});
   const labels={outlet:'Enchufe',switch:'Interruptor',light:'Luminaria',board:'Tablero'};
   const codes={outlet:'EL-ENCH',switch:'EL-INT',light:'EL-LUMI',board:'EL-TAB'};
   const counter={outlet:'outlets',switch:'switches',light:'lights'};
   const limits={outlet:[.11,.12],switch:[.11,.12],light:[.35,.15],board:[.35,.45]};
-  let signature='',layer=null,manualLayer=null,points=[],nextId=1,active=null,down=null,originalControls=true,editingId=null,ghost=null;
+  let signature='',layer=null,manualLayer=null,routeLayer=null,points=[],routes=[],nextId=1,active=null,down=null,originalControls=true,editingId=null,ghost=null;
   let loadedConfig=null;
   function loadConfig() {
     const conf=state.electrical??defaultElectricalConfig();
@@ -100,6 +105,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     rooms.value=conf.rooms||1;
     toggle.checked=conf.show!==false;
     points=Array.isArray(conf.points)?conf.points.map(p=>({...p})):[];
+    routes=Array.isArray(conf.routes)?conf.routes.map(r=>({...r,waypoints:r.waypoints?.map(q=>({...q}))??null})):[];
     nextId=Math.max(0,...points.map(p=>Number(String(p.id).replace(/^el-/,'')).valueOf()||0))+1;
     if(editingId&&!points.some(p=>p.id===editingId))editingId=null;
     loadedConfig=conf;
@@ -109,7 +115,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     const count=Number(rooms.value);
     if(!Number.isInteger(count)||count<1||count>200)return;
     state.electrical={profile:profile.value,rooms:count,show:toggle.checked,
-      points:points.map(p=>({...p}))};
+      points:points.map(p=>({...p})),routes:routes.map(r=>({...r,waypoints:r.waypoints?.map(q=>({...q}))??null}))};
     loadedConfig=state.electrical;
   }
   const params=()=>({width:state.W,length:state.L,wallHeight:state.H,rooms:rooms.value,profile:profile.value,floor:FLOOR});
@@ -201,10 +207,10 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     let checked;
     try{
       checked=sanitizeElectricalConfig({profile:profile.value,rooms:Number(rooms.value),
-        show:toggle.checked,points:draft},state,state.openings||[],
+        show:toggle.checked,points:draft,routes},state,state.openings||[],
         state.partitions||[],state.interiorDoors||[]);
     }catch(error){status.textContent=error.message;return false;}
-    points=checked.points;
+    points=checked.points;routes=checked.routes||[];
     nextId=Math.max(nextId,Number(candidate.id.replace(/^el-/,''))+1);
     stopEdit();saveConfig();signature='';update();status.textContent=message;
     return true;
@@ -313,17 +319,108 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
         if(active?.id===p.id)leaveMode();
         if(editingId===p.id)stopEdit();
         points=points.filter(x=>x.id!==p.id);
+        routes=routes.filter(r=>r.pointId!==p.id&&r.boardId!==p.id);
         saveConfig();signature='';update();
         status.textContent='Punto '+p.id+' eliminado.';
       });
       div.append(label,edit,move,remove);manualList.append(div);
     }
   }
+  function refreshRouteDestinations(){
+    const previous=routeDestination.value;
+    routeDestination.replaceChildren(...points.filter(p=>p.type!=='board').map(p=>
+      new Option(labels[p.type]+' '+p.id+' · '+(p.mount||'wall'),p.id)));
+    if(points.some(p=>p.id===previous&&p.type!=='board'))routeDestination.value=previous;
+  }
+  function showRouteInEditor(route){
+    routeDestination.value=route.pointId;
+    routeCircuit.value=route.circuitId;
+    routeConductors.value=String(route.conductorCount);
+    routeWaypoints.value=(route.waypoints||[]).map(p=>[p.x,p.y,p.z].join(', ')).join('\n');
+    routeFeedback.textContent='Editando '+route.id+'. Una lista vacía de vértices genera la ruta propuesta por cielo.';
+  }
+  function routeXYZ(){
+    const raw=routeWaypoints.value.trim();if(!raw)return null; // null = calculado por cielo
+    const lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    if(lines.length>40)throw Error('Máximo 40 vértices intermedios');
+    return lines.map((line,i)=>{
+      const values=line.split(/[,;\s]+/).filter(Boolean).map(Number);
+      if(values.length!==3||!values.every(Number.isFinite))throw Error('Línea '+(i+1)+': usa x, y, z en metros');
+      return {x:values[0],y:values[1],z:values[2]};
+    });
+  }
+  function drawRouteLayer(result){
+    if(routeLayer){
+      scene.remove(routeLayer);
+      routeLayer.traverse(node=>{if(node.geometry)node.geometry.dispose();
+        if(node.material)node.material.dispose();});
+    }
+    routeLayer=new THREE.Group();routeLayer.name='electrical_routes_3d';
+    for(const item of result.items){
+      const geometry=new THREE.BufferGeometry().setFromPoints(
+        item.polyline.map(x=>new THREE.Vector3(...x)));
+      const material=new THREE.LineBasicMaterial({color:0xffa64a,transparent:true,opacity:.95,depthTest:false});
+      const line=new THREE.Line(geometry,material);
+      line.userData.electricalRouteId=item.id;
+      line.renderOrder=90;routeLayer.add(line);
+    }
+    routeLayer.visible=toggle.checked;
+    scene.add(routeLayer);
+  }
+  function renderRouteList(){
+    refreshRouteDestinations();
+    routeList.replaceChildren();
+    let quantity;
+    try{quantity=summarizeElectricalRoutes(routes,points,state,electricalPointWorld,FLOOR);}
+    catch(error){routeFeedback.textContent=error.message;return;}
+    routeSummary.textContent='Trazado 3D: '+quantity.conduitM.toFixed(2)+' m de ducto · '+
+      quantity.cableM.toFixed(2)+' m de conductores sumados · '+
+      quantity.unroutedPoints+' puntos sin ruta manual (cantidades sin merma).';
+    drawRouteLayer(quantity);
+    for(const item of quantity.items){
+      const div=document.createElement('div');div.className='entry';
+      const desc=document.createElement('span');
+      desc.textContent=item.circuitId+' / '+item.pointId+' · '+item.conduitM.toFixed(2)+
+        ' m ducto / '+item.cableM.toFixed(2)+' m cable';
+      const edit=document.createElement('button');edit.type='button';edit.textContent='Editar';
+      edit.addEventListener('click',()=>{
+        const route=routes.find(x=>x.id===item.id);
+        if(route)showRouteInEditor(route);
+      });
+      const del=document.createElement('button');del.type='button';del.className='alt';del.textContent='Quitar';
+      del.addEventListener('click',()=>{
+        routes=routes.filter(x=>x.id!==item.id);
+        saveConfig();signature='';update();
+        routeFeedback.textContent='Recorrido retirado.';
+      });
+      div.append(desc,edit,del);routeList.append(div);
+    }
+  }
+  routeSave.addEventListener('click',()=>{
+    try{
+      const pointId=routeDestination.value;
+      if(!pointId)throw Error('Primero coloca un punto eléctrico manual');
+      const previous=routes.find(r=>r.pointId===pointId);
+      const newId='route-'+(Math.max(0,...routes.map(r=>Number(r.id.replace('route-',''))||0))+1);
+      const route={id:previous?.id||newId,pointId,circuitId:routeCircuit.value,
+        conductorCount:Number(routeConductors.value),waypoints:routeXYZ()};
+      const checked=sanitizeElectricalRoutes([...routes.filter(r=>r.pointId!==pointId),route],
+        points,state,electricalPointWorld,FLOOR);
+      routes=checked;
+      saveConfig();signature='';update();
+      routeFeedback.textContent='Recorrido '+route.id+' calculado y guardado. Trazado preliminar.';
+    }catch(error){routeFeedback.textContent=error.message;}
+  });
+  routeDestination.addEventListener('change',()=>{
+    const existing=routes.find(r=>r.pointId===routeDestination.value);
+    if(existing)showRouteInEditor(existing);
+    else{routeWaypoints.value='';routeFeedback.textContent='Ruta sugerida por la zona alta del contenedor';}
+  });
   function update(){
     loadConfig();
     // Nunca borrar silenciosamente puntos: el motor impide modificaciones incompatibles.
     const current=JSON.stringify([state.L,state.W,state.H,state.type,
-      state.openings,state.partitions,state.interiorDoors,rooms.value,profile.value,points]);
+      state.openings,state.partitions,state.interiorDoors,rooms.value,profile.value,points,routes]);
     if(current===signature)return;
     signature=current;
     try{sanitizeElectricalConfig(state.electrical,state,state.openings||[],
@@ -360,6 +457,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     }));
     notice.textContent=data.warning+' Las sugerencias automáticas se ocultan del 3D al colocar puntos precisos, pero permanecen en la estimación base. Los puntos manuales se suman por separado; su ubicación NO calcula rutas reales de cables o ductos. APU sujeto a revisión.';
     renderManualList();
+    renderRouteList();
   }
   function onDown(e){
     if(!active||e.button!==0)return;
@@ -424,7 +522,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
   place.addEventListener('click',()=>setMode(editingId));
   cancel.addEventListener('click',()=>{leaveMode();status.textContent='Ubicación cancelada.';});
   clear.addEventListener('click',()=>{
-    leaveMode();stopEdit();points=[];saveConfig();signature='';update();
+    leaveMode();stopEdit();points=[];routes=[];saveConfig();signature='';update();
     status.textContent='Puntos manuales eliminados.';
   });
   profile.addEventListener('change',()=>{saveConfig();signature='';update();});
@@ -433,6 +531,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     saveConfig();
     if(layer)layer.visible=toggle.checked&&points.length===0;
     if(manualLayer)manualLayer.visible=toggle.checked;
+    if(routeLayer)routeLayer.visible=toggle.checked;
   });
   canvas.addEventListener('pointerdown',onDown,true);
   canvas.addEventListener('pointermove',onMove,true);

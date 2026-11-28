@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CATALOG, CATALOG_BY_CODE } from './container-catalog.js?v=4.18';
+import { CATALOG, CATALOG_BY_CODE } from './container-catalog.js?v=4.21';
+import { WALL_LAYER_COLORS, WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly } from './wall-assembly.js?v=4.21';
 import { createObjectModel, makeFinishMaterial } from './container-object-models.js?v=4.18';
 import { validateExteriorZone, sanitizeExteriorZones } from './exterior-finish-zones.js?v=4.18';
-import { installEditor } from './container-editor-ui.js?v=4.18';
-import { installElectricalUI, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-module.js?v=4.19';
+import { installEditor } from './container-editor-ui.js?v=4.21';
+import { installElectricalUI, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-module.js?v=4.20';
 import { createDisposalContext, disposeHierarchy, disposeMaterial, disposeTexture } from './resource-disposal.js';
 import {
   interiorClearance, validateObjectInsideContainer, validatePartitionInsideContainer,
@@ -16,7 +17,7 @@ import {
   validateInteriorDoor, validatePartitionSpecification, PARTITION_LINING_THICKNESS_M,
   classifyPartitionJunction, computePartitionJunctions, checkJunctionAgainstDoors, resolveMagneticPartitionMove, computeFreePartitionSpan,
   validateBathFloor, detectRectangularRoomAt
-} from './construction-integrity.js?v=4.18';
+} from './construction-integrity.js?v=4.21';
 
 /* ============ Tipos de contenedor ============ */
 const TYPES = {
@@ -268,7 +269,7 @@ const state = {
   type: 'maritimo',
   L: 12.03, W: 2.35, H: 2.39, color: '#7d8388',
   openings: [], partitions: [], interiorDoors: [], objects: [], services: [], sharedWalls: [],
-  finishes: { floor: null, ceiling: null, skirting: null, walls: { A: null, B: null, C: null, D: null }, interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [] },
+  finishes: { floor: null, ceiling: null, skirting: null, walls: { A: null, B: null, C: null, D: null }, interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [], wallAssemblies: defaultWallAssembly() },
   bathFloor: null, floorDirection: 'length',
   electrical: defaultElectricalConfig(),
   seeInside: false, nextId: 1,
@@ -637,6 +638,35 @@ function build() {
       mesh.receiveShadow = true;
       group.add(mesh);
     }
+    // Corte multicapa ilustrativo. Los acabados superficiales ya se dibujan
+    // mediante los selectores exterior/interior y no se duplican como mallas.
+    let inset=Math.max(.035,profileCfg.WALL+.02);
+    for(const layer of state.finishes.wallAssemblies?.[key]||[]){
+      if(layer.role==='exterior'||layer.role==='interior')continue;
+      const layerMat=new THREE.MeshStandardMaterial({
+        color:WALL_LAYER_COLORS[layer.role],roughness:.85,side:THREE.DoubleSide,
+        transparent:true,opacity:layer.role==='barrier'?.62:.94,depthWrite:false
+      });
+      owned.push(layerMat);
+      const layerPanels=wallPanels(lw,totalH,cuts,layerMat);
+      const depth=Math.min(.25,layer.thicknessMm/1000);
+      inset+=depth/2;
+      layerPanels.position.z=-inset;
+      layerPanels.userData.isWallAssemblyLayer=true;
+      layerPanels.userData.assemblyCode=layer.code;
+      layerPanels.userData.wallFace=key;
+      layerPanels.visible=state.seeInside;
+      layerPanels.traverse(node=>{
+        if(node.isMesh){
+          node.userData.isPanel=false;
+          node.userData.wallAssemblyCode=layer.code;
+          node.scale.z=Math.max(.01,depth/Math.max(.004,profileCfg.WALL));
+          node.castShadow=false;
+        }
+      });
+      group.add(layerPanels);
+      inset+=depth/2;
+    }
     // Acabado interior independiente; conserva los mismos vanos y sigue al muro en raycast/corte.
     const interiorCode = state.finishes.interiorWalls?.[key];
     if (interiorCode) {
@@ -811,6 +841,7 @@ function getCutawayWallState() {
 
 function applyXray(force = false) {
   if (force) walls.forEach(w => { w.hidden = null; });
+  root.traverse(node=>{if(node.userData.isWallAssemblyLayer)node.visible=state.seeInside;});
   const cam = camera.position;
   for (const w of walls) {
     let hide = false;
@@ -1058,7 +1089,7 @@ const api = {
     state.type = key; [state.L, state.W, state.H] = c.dims;
     state.color = c.color; state.openings = []; state.partitions = []; state.interiorDoors = []; state.services = []; state.sharedWalls = [];
     state.objects = [];
-    state.finishes = { floor: null, ceiling: null, skirting: null, walls: { A: null, B: null, C: null, D: null }, interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [] };
+    state.finishes = { floor: null, ceiling: null, skirting: null, walls: { A: null, B: null, C: null, D: null }, interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [], wallAssemblies: defaultWallAssembly() };
     state.bathFloor = null;
     state.floorDirection = 'length';
     state.electrical = defaultElectricalConfig();
@@ -1357,6 +1388,30 @@ const api = {
     return { ok: true };
   },
 
+  setWallAssemblyLayer(face,role,code,thicknessMm) {
+    if(!FACES[face])return {ok:false,error:'Selecciona una cara A/B/C/D'};
+    const layer={role,code,thicknessMm:Number(thicknessMm)};
+    const raw={...state.finishes.wallAssemblies,
+      [face]:[...state.finishes.wallAssemblies[face].filter(l=>l.role!==role),layer]};
+    let next;
+    try{next=sanitizeWallAssemblies(raw);}
+    catch(error){return {ok:false,error:String(error.message||error)};}
+    state.finishes.wallAssemblies=next;
+    // Las capas de terminación son referencias al acabado activo, no partidas duplicadas.
+    if(role==='exterior')state.finishes.walls[face]=code;
+    if(role==='interior')state.finishes.interiorWalls[face]=code;
+    build();
+    return {ok:true,face,layer,totalThicknessMm:next[face].reduce((n,l)=>n+l.thicknessMm,0)};
+  },
+  removeWallAssemblyLayer(face,role) {
+    if(!FACES[face]||!WALL_LAYER_OPTIONS[role])return {ok:false,error:'Cara o capa inválida'};
+    const old=state.finishes.wallAssemblies[face].find(l=>l.role===role);
+    if(!old)return {ok:false,error:'La capa no existe'};
+    state.finishes.wallAssemblies[face]=state.finishes.wallAssemblies[face].filter(l=>l.role!==role);
+    if(role==='exterior'&&state.finishes.walls[face]===old.code)state.finishes.walls[face]=null;
+    if(role==='interior'&&state.finishes.interiorWalls[face]===old.code)state.finishes.interiorWalls[face]=null;
+    build();return {ok:true};
+  },
   setFinish(code, face = 'A') {
     const entry = CATALOG_BY_CODE[code]; if (!entry) return { ok: false, error: 'Código inexistente' };
     // Las terminaciones interiores se enrutan a la capa correcta en lugar de
@@ -1368,6 +1423,12 @@ const api = {
     else if (entry.mode === 'wall-exterior-finish') {
       if (!FACES[face]) return { ok: false, error: 'Selecciona una cara válida' };
       state.finishes.walls[face] = code;
+      const layer=state.finishes.wallAssemblies?.[face]?.find(l=>l.role==='exterior');
+      if(layer){
+        const candidate=WALL_LAYER_OPTIONS.exterior.find(x=>x[0]===code);
+        if(candidate){layer.code=code;layer.thicknessMm=candidate[2];}
+        else state.finishes.wallAssemblies[face]=state.finishes.wallAssemblies[face].filter(l=>l.role!=='exterior');
+      }
     } else return { ok: false, error: 'Esta partida no corresponde a una terminación exterior del muro' };
     build(); return { ok: true, code, face };
   },
@@ -1378,6 +1439,12 @@ const api = {
       return { ok: false, error: 'Selecciona un revestimiento interior válido' };
     }
     state.finishes.interiorWalls[face] = code;
+    const layer=state.finishes.wallAssemblies?.[face]?.find(l=>l.role==='interior');
+    if(layer){
+      const candidate=WALL_LAYER_OPTIONS.interior.find(x=>x[0]===code);
+      if(candidate){layer.code=code;layer.thicknessMm=candidate[2];}
+      else state.finishes.wallAssemblies[face]=state.finishes.wallAssemblies[face].filter(l=>l.role!=='interior');
+    }
     build();
     return { ok: true, face, code };
   },
@@ -1389,6 +1456,7 @@ const api = {
     else if (kind === 'wall') {
       if (!FACES[face]) return { ok: false, error: 'Cara de muro inválida' };
       state.finishes.walls[face] = null;
+      state.finishes.wallAssemblies[face]=state.finishes.wallAssemblies[face].filter(l=>l.role!=='exterior');
     } else if (kind === 'skirting') state.finishes.skirting = null;
     else return { ok: false, error: 'Superficie inválida' };
     build();
@@ -1782,6 +1850,7 @@ const api = {
           !validFinish(finishes.skirting, ['skirting'])) {
         throw Error('Códigos de acabados incompatibles');
       }
+      const cleanWallAssemblies=sanitizeWallAssemblies(finishes.wallAssemblies);
       const exteriorWalls = {}, interiorWalls = {};
       for (const face of ['A', 'B', 'C', 'D']) {
         const prevCode = finishes.walls[face] || null;
@@ -1798,6 +1867,12 @@ const api = {
           if (!validFinish(prevCode, ['wall-exterior-finish'])) throw Error('Revestimiento exterior inválido en cara ' + face);
           exteriorWalls[face] = prevCode;
           interiorWalls[face] = innerCode;
+        }
+        for(const layer of cleanWallAssemblies[face]){
+          if(layer.role==='exterior'&&layer.code!==exteriorWalls[face])
+            throw Error('Capa exterior incompatible con acabado en cara '+face);
+          if(layer.role==='interior'&&layer.code!==interiorWalls[face])
+            throw Error('Capa interior incompatible con acabado en cara '+face);
         }
       }
 
@@ -1907,7 +1982,7 @@ const api = {
         finishes: {
           floor: finishes.floor || null, ceiling: finishes.ceiling || null, skirting: finishes.skirting || null,
           walls: exteriorWalls,
-          interiorWalls, exteriorZones: cleanExteriorZones
+          interiorWalls, exteriorZones: cleanExteriorZones, wallAssemblies: cleanWallAssemblies
         },
         seeInside: !!s.seeInside, nextId: maxId + 1
       });
@@ -1984,7 +2059,9 @@ document.querySelectorAll('#seg button').forEach(b => {
       state.services.length || state.sharedWalls.length || state.finishes.floor || state.finishes.ceiling ||
       state.finishes.skirting || Object.values(state.finishes.walls).some(Boolean) ||
       Object.values(state.finishes.interiorWalls).some(Boolean) ||
-      state.finishes.exteriorZones.length > 0;
+      state.finishes.exteriorZones.length > 0 ||
+      Object.values(state.finishes.wallAssemblies).some(layers=>layers.length>0) ||
+      (state.electrical?.routes?.length||0)>0 || (state.electrical?.points?.length||0)>0;
     if (hasWork && !window.confirm('Cambiar el tipo de contenedor eliminará los elementos y acabados del diseño actual. ¿Continuar?')) return;
     const result = api.setType(b.dataset.t, { samples: false });
     if (result.ok) { syncPanel(); editor?.clearPending(); }
