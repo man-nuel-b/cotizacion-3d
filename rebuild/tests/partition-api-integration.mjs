@@ -14,6 +14,7 @@ import {
 import { CATALOG, CATALOG_BY_CODE } from '../container-catalog.js';
 import { defaultElectricalConfig, sanitizeElectricalConfig } from '../electrical-project-config.js';
 import { validateExteriorZone, sanitizeExteriorZones } from '../exterior-finish-zones.js';
+import { WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly } from '../wall-assembly.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = fs.readFileSync(path.join(root, 'container-engine.js'), 'utf8');
@@ -29,7 +30,7 @@ function fixture() {
     electrical: defaultElectricalConfig(),
     finishes: { floor: null, ceiling: null, skirting: null,
       walls: { A: null, B: null, C: null, D: null },
-      interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [] },
+      interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [], wallAssemblies: defaultWallAssembly() },
     seeInside: true, nextId: 1
   };
   const T = { maritimo: { dims: [6, 2.4, 2.5], color: '#999999', R: .046, T: .004 },
@@ -67,6 +68,7 @@ function fixture() {
     validDimensions(L, W, H) { return L >= 2 && L <= 25 && W >= 1 && W <= 5 && H >= 1.8 && H <= 5; },
     markChanged() { buildCount++; return { ok: true }; },
     CATALOG, CATALOG_BY_CODE, defaultElectricalConfig, sanitizeElectricalConfig, validateExteriorZone, sanitizeExteriorZones,
+    WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly,
     interiorClearance, resolvePartitionGeometry,
     resolveRotatedPartition, validateInteriorDoor, validatePartitionSpecification,
     computeWallTakeoff, withOpeningReinforcement, validateSharedWallRegion, validateBathFloor, detectRectangularRoomAt, classifyPartitionJunction,
@@ -696,4 +698,22 @@ test('API V4.18: evita vanos sobre paños exteriores y rechaza JSON inválido',(
   const imported=api.setState(bad);
   assert.equal(imported.ok,false);
   assert.deepEqual(api.getState(),initial);
+});
+
+test('V4.21: API del muro agrega y elimina capas con acabado sincronizado',()=>{
+  const {api,state}=fixture();
+  good(api.setWallAssemblyLayer('A','structure','P10',60));
+  good(api.setWallAssemblyLayer('A','insulation','P21',50));
+  good(api.setWallAssemblyLayer('A','interior','P30',15));
+  assert.equal(state.finishes.interiorWalls.A,'P30');
+  assert.equal(api.getConstructionTakeoff().wallAssemblies.byCodeM2.P10,15);
+  const copy=api.getState();
+  const next=fixture();
+  good(next.api.setState(copy));
+  assert.deepEqual(next.api.getState().finishes.wallAssemblies.A,copy.finishes.wallAssemblies.A);
+  assert.equal(next.api.getState().finishes.interiorWalls.A,'P30');
+  good(api.removeWallAssemblyLayer('A','interior'));
+  assert.equal(state.finishes.interiorWalls.A,null);
+  const invalid=api.setWallAssemblyLayer('A','structure','P59',50);
+  assert.equal(invalid.ok,false);
 });
