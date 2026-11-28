@@ -2061,7 +2061,7 @@ document.querySelectorAll('#seg button').forEach(b => {
       Object.values(state.finishes.interiorWalls).some(Boolean) ||
       state.finishes.exteriorZones.length > 0 ||
       Object.values(state.finishes.wallAssemblies).some(layers=>layers.length>0) ||
-      (state.electrical?.routes?.length||0)>0;
+      (state.electrical?.routes?.length||0)>0 || (state.electrical?.points?.length||0)>0;
     if (hasWork && !window.confirm('Cambiar el tipo de contenedor eliminará los elementos y acabados del diseño actual. ¿Continuar?')) return;
     const result = api.setType(b.dataset.t, { samples: false });
     if (result.ok) { syncPanel(); editor?.clearPending(); }
