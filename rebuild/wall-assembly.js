@@ -10,13 +10,17 @@ export const WALL_LAYER_ROLES=Object.freeze([
 export const WALL_LAYER_OPTIONS=Object.freeze({
   exterior:[
     ['P50','Pintura poliuretano',.4],['P52','Siding fibrocemento',8],['P53','Siding PVC',10],
-    ['P54','WPC listonado',22],['P55','Fachada metálica',20],['P57','Fibrocemento liso',8],
-    ['P59','Tinglado madera exterior',19]],
+    ['P54','WPC listonado',22],['P55','Fachada metálica',20],['P56','Aluzinc acanalado',.6],
+    ['P57','Fibrocemento liso',8],['P58','Enchape piedra decorativa',20],
+    ['P59','Tinglado madera exterior',19],['P44','Preparación anticorrosiva',.2],
+    ['P45','Pintura exterior',.4],['P51','Sistema imprimante y esmalte',.4]],
   structure:[['P10','Perfil Metalcon 60 × 38',60],['P11','Estructura de madera pino 2 × 3',75]],
   insulation:[['P20','Lana de vidrio',50],['P21','Lana mineral',50],['P22','EPS',50],['P23','Panel lana de vidrio',50]],
   barrier:[['BV-PE200','Polietileno vapor 200 µm',.2],['BH-150','Membrana hidrófuga 150 µm',.15]],
   interior:[['P30','Volcanita ST',15],['P31','Volcanita RH',15],['P32','Fibrocemento',6],
-    ['P33','Terciado',12],['P34','OSB',9.5],['P35','PVC lavable',8],['P46','Pintura látex',.3]]
+    ['P33','Terciado',12],['P34','OSB',9.5],['P35','PVC lavable',8],
+    ['P36','Revestimiento interior P36',12],['P37','Revestimiento interior P37',12],
+    ['P46','Pintura látex',.3]]
 });
 export const WALL_LAYER_COLORS=Object.freeze({
   exterior:0x627b85,structure:0x9d8b71,insulation:0xdcc86f,
