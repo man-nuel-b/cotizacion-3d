@@ -1388,6 +1388,30 @@ const api = {
     return { ok: true };
   },
 
+  setWallAssemblyLayer(face,role,code,thicknessMm) {
+    if(!FACES[face])return {ok:false,error:'Selecciona una cara A/B/C/D'};
+    const layer={role,code,thicknessMm:Number(thicknessMm)};
+    const raw={...state.finishes.wallAssemblies,
+      [face]:[...state.finishes.wallAssemblies[face].filter(l=>l.role!==role),layer]};
+    let next;
+    try{next=sanitizeWallAssemblies(raw);}
+    catch(error){return {ok:false,error:String(error.message||error)};}
+    state.finishes.wallAssemblies=next;
+    // Las capas de terminación son referencias al acabado activo, no partidas duplicadas.
+    if(role==='exterior')state.finishes.walls[face]=code;
+    if(role==='interior')state.finishes.interiorWalls[face]=code;
+    build();
+    return {ok:true,face,layer,totalThicknessMm:next[face].reduce((n,l)=>n+l.thicknessMm,0)};
+  },
+  removeWallAssemblyLayer(face,role) {
+    if(!FACES[face]||!WALL_LAYER_OPTIONS[role])return {ok:false,error:'Cara o capa inválida'};
+    const old=state.finishes.wallAssemblies[face].find(l=>l.role===role);
+    if(!old)return {ok:false,error:'La capa no existe'};
+    state.finishes.wallAssemblies[face]=state.finishes.wallAssemblies[face].filter(l=>l.role!==role);
+    if(role==='exterior'&&state.finishes.walls[face]===old.code)state.finishes.walls[face]=null;
+    if(role==='interior'&&state.finishes.interiorWalls[face]===old.code)state.finishes.interiorWalls[face]=null;
+    build();return {ok:true};
+  },
   setFinish(code, face = 'A') {
     const entry = CATALOG_BY_CODE[code]; if (!entry) return { ok: false, error: 'Código inexistente' };
     // Las terminaciones interiores se enrutan a la capa correcta en lugar de
@@ -1399,6 +1423,12 @@ const api = {
     else if (entry.mode === 'wall-exterior-finish') {
       if (!FACES[face]) return { ok: false, error: 'Selecciona una cara válida' };
       state.finishes.walls[face] = code;
+      const layer=state.finishes.wallAssemblies?.[face]?.find(l=>l.role==='exterior');
+      if(layer){
+        const candidate=WALL_LAYER_OPTIONS.exterior.find(x=>x[0]===code);
+        if(candidate){layer.code=code;layer.thicknessMm=candidate[2];}
+        else state.finishes.wallAssemblies[face]=state.finishes.wallAssemblies[face].filter(l=>l.role!=='exterior');
+      }
     } else return { ok: false, error: 'Esta partida no corresponde a una terminación exterior del muro' };
     build(); return { ok: true, code, face };
   },
@@ -1409,6 +1439,12 @@ const api = {
       return { ok: false, error: 'Selecciona un revestimiento interior válido' };
     }
     state.finishes.interiorWalls[face] = code;
+    const layer=state.finishes.wallAssemblies?.[face]?.find(l=>l.role==='interior');
+    if(layer){
+      const candidate=WALL_LAYER_OPTIONS.interior.find(x=>x[0]===code);
+      if(candidate){layer.code=code;layer.thicknessMm=candidate[2];}
+      else state.finishes.wallAssemblies[face]=state.finishes.wallAssemblies[face].filter(l=>l.role!=='interior');
+    }
     build();
     return { ok: true, face, code };
   },
@@ -1420,6 +1456,7 @@ const api = {
     else if (kind === 'wall') {
       if (!FACES[face]) return { ok: false, error: 'Cara de muro inválida' };
       state.finishes.walls[face] = null;
+      state.finishes.wallAssemblies[face]=state.finishes.wallAssemblies[face].filter(l=>l.role!=='exterior');
     } else if (kind === 'skirting') state.finishes.skirting = null;
     else return { ok: false, error: 'Superficie inválida' };
     build();
@@ -1813,6 +1850,7 @@ const api = {
           !validFinish(finishes.skirting, ['skirting'])) {
         throw Error('Códigos de acabados incompatibles');
       }
+      const cleanWallAssemblies=sanitizeWallAssemblies(finishes.wallAssemblies);
       const exteriorWalls = {}, interiorWalls = {};
       for (const face of ['A', 'B', 'C', 'D']) {
         const prevCode = finishes.walls[face] || null;
@@ -1829,6 +1867,12 @@ const api = {
           if (!validFinish(prevCode, ['wall-exterior-finish'])) throw Error('Revestimiento exterior inválido en cara ' + face);
           exteriorWalls[face] = prevCode;
           interiorWalls[face] = innerCode;
+        }
+        for(const layer of cleanWallAssemblies[face]){
+          if(layer.role==='exterior'&&layer.code!==exteriorWalls[face])
+            throw Error('Capa exterior incompatible con acabado en cara '+face);
+          if(layer.role==='interior'&&layer.code!==interiorWalls[face])
+            throw Error('Capa interior incompatible con acabado en cara '+face);
         }
       }
 
@@ -1938,7 +1982,7 @@ const api = {
         finishes: {
           floor: finishes.floor || null, ceiling: finishes.ceiling || null, skirting: finishes.skirting || null,
           walls: exteriorWalls,
-          interiorWalls, exteriorZones: cleanExteriorZones
+          interiorWalls, exteriorZones: cleanExteriorZones, wallAssemblies: cleanWallAssemblies
         },
         seeInside: !!s.seeInside, nextId: maxId + 1
       });
@@ -2015,7 +2059,9 @@ document.querySelectorAll('#seg button').forEach(b => {
       state.services.length || state.sharedWalls.length || state.finishes.floor || state.finishes.ceiling ||
       state.finishes.skirting || Object.values(state.finishes.walls).some(Boolean) ||
       Object.values(state.finishes.interiorWalls).some(Boolean) ||
-      state.finishes.exteriorZones.length > 0;
+      state.finishes.exteriorZones.length > 0 ||
+      Object.values(state.finishes.wallAssemblies).some(layers=>layers.length>0) ||
+      (state.electrical?.routes?.length||0)>0;
     if (hasWork && !window.confirm('Cambiar el tipo de contenedor eliminará los elementos y acabados del diseño actual. ¿Continuar?')) return;
     const result = api.setType(b.dataset.t, { samples: false });
     if (result.ok) { syncPanel(); editor?.clearPending(); }
