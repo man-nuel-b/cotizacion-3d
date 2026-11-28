@@ -638,6 +638,35 @@ function build() {
       mesh.receiveShadow = true;
       group.add(mesh);
     }
+    // Corte multicapa ilustrativo. Los acabados superficiales ya se dibujan
+    // mediante los selectores exterior/interior y no se duplican como mallas.
+    let inset=Math.max(.035,profileCfg.WALL+.02);
+    for(const layer of state.finishes.wallAssemblies?.[key]||[]){
+      if(layer.role==='exterior'||layer.role==='interior')continue;
+      const layerMat=new THREE.MeshStandardMaterial({
+        color:WALL_LAYER_COLORS[layer.role],roughness:.85,side:THREE.DoubleSide,
+        transparent:true,opacity:layer.role==='barrier'?.62:.94,depthWrite:false
+      });
+      owned.push(layerMat);
+      const layerPanels=wallPanels(lw,totalH,cuts,layerMat);
+      const depth=Math.min(.25,layer.thicknessMm/1000);
+      inset+=depth/2;
+      layerPanels.position.z=-inset;
+      layerPanels.userData.isWallAssemblyLayer=true;
+      layerPanels.userData.assemblyCode=layer.code;
+      layerPanels.userData.wallFace=key;
+      layerPanels.visible=state.seeInside;
+      layerPanels.traverse(node=>{
+        if(node.isMesh){
+          node.userData.isPanel=false;
+          node.userData.wallAssemblyCode=layer.code;
+          node.scale.z=Math.max(.01,depth/Math.max(.004,profileCfg.WALL));
+          node.castShadow=false;
+        }
+      });
+      group.add(layerPanels);
+      inset+=depth/2;
+    }
     // Acabado interior independiente; conserva los mismos vanos y sigue al muro en raycast/corte.
     const interiorCode = state.finishes.interiorWalls?.[key];
     if (interiorCode) {
@@ -812,6 +841,7 @@ function getCutawayWallState() {
 
 function applyXray(force = false) {
   if (force) walls.forEach(w => { w.hidden = null; });
+  root.traverse(node=>{if(node.userData.isWallAssemblyLayer)node.visible=state.seeInside;});
   const cam = camera.position;
   for (const w of walls) {
     let hide = false;
@@ -1059,7 +1089,7 @@ const api = {
     state.type = key; [state.L, state.W, state.H] = c.dims;
     state.color = c.color; state.openings = []; state.partitions = []; state.interiorDoors = []; state.services = []; state.sharedWalls = [];
     state.objects = [];
-    state.finishes = { floor: null, ceiling: null, skirting: null, walls: { A: null, B: null, C: null, D: null }, interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [] };
+    state.finishes = { floor: null, ceiling: null, skirting: null, walls: { A: null, B: null, C: null, D: null }, interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [], wallAssemblies: defaultWallAssembly() };
     state.bathFloor = null;
     state.floorDirection = 'length';
     state.electrical = defaultElectricalConfig();
