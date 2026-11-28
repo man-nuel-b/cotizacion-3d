@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { summarizeElectricalRoutes, sanitizeElectricalRoutes } from './electrical-routes.js?v=4.20';
 import { ELECTRICAL_PROFILES, ELECTRICAL_POINT_SIZES, defaultElectricalConfig,
-  sanitizeElectricalConfig, validateElectricalPoint, electricalPointWorld, snapElectricalCoordinate } from './electrical-project-config.js?v=4.19';
-export { ELECTRICAL_PROFILES, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-project-config.js?v=4.19';
+  sanitizeElectricalConfig, validateElectricalPoint, electricalPointWorld, snapElectricalCoordinate } from './electrical-project-config.js?v=4.20';
+export { ELECTRICAL_PROFILES, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-project-config.js?v=4.20';
 
 // Estimador paramétrico preliminar: no sustituye proyecto SEC ni cálculo de cargas.
 export const DEFAULT_ELECTRICAL_PRICES = Object.freeze({
@@ -85,13 +86,17 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
   const uInput=$('electric-u-mm'),vInput=$('electric-v-mm'),snapSelect=$('electric-snap-mm');
   const exactSave=$('electric-apply-exact'),duplicate=$('electric-duplicate'),cancelEdit=$('electric-cancel-edit');
   const status=$('electric-placement-status'),manualList=$('electric-manual-list'),clear=$('electric-clear-manual');
+  const routeDestination=$('electric-route-destination'),routeCircuit=$('electric-route-circuit');
+  const routeConductors=$('electric-route-conductors'),routeWaypoints=$('electric-route-waypoints');
+  const routeSave=$('electric-route-save'),routeList=$('electric-route-list');
+  const routeSummary=$('electric-route-summary'),routeFeedback=$('electric-route-feedback');
   const canvas=renderer.domElement;
   const formatter=new Intl.NumberFormat('es-CL',{maximumFractionDigits:0});
   const labels={outlet:'Enchufe',switch:'Interruptor',light:'Luminaria',board:'Tablero'};
   const codes={outlet:'EL-ENCH',switch:'EL-INT',light:'EL-LUMI',board:'EL-TAB'};
   const counter={outlet:'outlets',switch:'switches',light:'lights'};
   const limits={outlet:[.11,.12],switch:[.11,.12],light:[.35,.15],board:[.35,.45]};
-  let signature='',layer=null,manualLayer=null,points=[],nextId=1,active=null,down=null,originalControls=true,editingId=null,ghost=null;
+  let signature='',layer=null,manualLayer=null,routeLayer=null,points=[],routes=[],nextId=1,active=null,down=null,originalControls=true,editingId=null,ghost=null;
   let loadedConfig=null;
   function loadConfig() {
     const conf=state.electrical??defaultElectricalConfig();
@@ -100,6 +105,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     rooms.value=conf.rooms||1;
     toggle.checked=conf.show!==false;
     points=Array.isArray(conf.points)?conf.points.map(p=>({...p})):[];
+    routes=Array.isArray(conf.routes)?conf.routes.map(r=>({...r,waypoints:r.waypoints?.map(q=>({...q}))??null})):[];
     nextId=Math.max(0,...points.map(p=>Number(String(p.id).replace(/^el-/,'')).valueOf()||0))+1;
     if(editingId&&!points.some(p=>p.id===editingId))editingId=null;
     loadedConfig=conf;
@@ -109,7 +115,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     const count=Number(rooms.value);
     if(!Number.isInteger(count)||count<1||count>200)return;
     state.electrical={profile:profile.value,rooms:count,show:toggle.checked,
-      points:points.map(p=>({...p}))};
+      points:points.map(p=>({...p})),routes:routes.map(r=>({...r,waypoints:r.waypoints?.map(q=>({...q}))??null}))};
     loadedConfig=state.electrical;
   }
   const params=()=>({width:state.W,length:state.L,wallHeight:state.H,rooms:rooms.value,profile:profile.value,floor:FLOOR});
@@ -201,10 +207,10 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     let checked;
     try{
       checked=sanitizeElectricalConfig({profile:profile.value,rooms:Number(rooms.value),
-        show:toggle.checked,points:draft},state,state.openings||[],
+        show:toggle.checked,points:draft,routes},state,state.openings||[],
         state.partitions||[],state.interiorDoors||[]);
     }catch(error){status.textContent=error.message;return false;}
-    points=checked.points;
+    points=checked.points;routes=checked.routes||[];
     nextId=Math.max(nextId,Number(candidate.id.replace(/^el-/,''))+1);
     stopEdit();saveConfig();signature='';update();status.textContent=message;
     return true;
@@ -313,6 +319,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
         if(active?.id===p.id)leaveMode();
         if(editingId===p.id)stopEdit();
         points=points.filter(x=>x.id!==p.id);
+        routes=routes.filter(r=>r.pointId!==p.id&&r.boardId!==p.id);
         saveConfig();signature='';update();
         status.textContent='Punto '+p.id+' eliminado.';
       });
@@ -323,7 +330,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     loadConfig();
     // Nunca borrar silenciosamente puntos: el motor impide modificaciones incompatibles.
     const current=JSON.stringify([state.L,state.W,state.H,state.type,
-      state.openings,state.partitions,state.interiorDoors,rooms.value,profile.value,points]);
+      state.openings,state.partitions,state.interiorDoors,rooms.value,profile.value,points,routes]);
     if(current===signature)return;
     signature=current;
     try{sanitizeElectricalConfig(state.electrical,state,state.openings||[],
@@ -360,6 +367,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     }));
     notice.textContent=data.warning+' Las sugerencias automáticas se ocultan del 3D al colocar puntos precisos, pero permanecen en la estimación base. Los puntos manuales se suman por separado; su ubicación NO calcula rutas reales de cables o ductos. APU sujeto a revisión.';
     renderManualList();
+    renderRouteList();
   }
   function onDown(e){
     if(!active||e.button!==0)return;
@@ -424,7 +432,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
   place.addEventListener('click',()=>setMode(editingId));
   cancel.addEventListener('click',()=>{leaveMode();status.textContent='Ubicación cancelada.';});
   clear.addEventListener('click',()=>{
-    leaveMode();stopEdit();points=[];saveConfig();signature='';update();
+    leaveMode();stopEdit();points=[];routes=[];saveConfig();signature='';update();
     status.textContent='Puntos manuales eliminados.';
   });
   profile.addEventListener('change',()=>{saveConfig();signature='';update();});
