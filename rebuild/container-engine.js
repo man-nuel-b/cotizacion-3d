@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CATALOG, CATALOG_BY_CODE } from './container-catalog.js?v=4.18';
+import { CATALOG, CATALOG_BY_CODE } from './container-catalog.js?v=4.21';
+import { WALL_LAYER_COLORS, WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly } from './wall-assembly.js?v=4.21';
 import { createObjectModel, makeFinishMaterial } from './container-object-models.js?v=4.18';
 import { validateExteriorZone, sanitizeExteriorZones } from './exterior-finish-zones.js?v=4.18';
-import { installEditor } from './container-editor-ui.js?v=4.18';
-import { installElectricalUI, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-module.js?v=4.19';
+import { installEditor } from './container-editor-ui.js?v=4.21';
+import { installElectricalUI, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-module.js?v=4.20';
 import { createDisposalContext, disposeHierarchy, disposeMaterial, disposeTexture } from './resource-disposal.js';
 import {
   interiorClearance, validateObjectInsideContainer, validatePartitionInsideContainer,
@@ -16,7 +17,7 @@ import {
   validateInteriorDoor, validatePartitionSpecification, PARTITION_LINING_THICKNESS_M,
   classifyPartitionJunction, computePartitionJunctions, checkJunctionAgainstDoors, resolveMagneticPartitionMove, computeFreePartitionSpan,
   validateBathFloor, detectRectangularRoomAt
-} from './construction-integrity.js?v=4.18';
+} from './construction-integrity.js?v=4.21';
 
 /* ============ Tipos de contenedor ============ */
 const TYPES = {
@@ -268,7 +269,7 @@ const state = {
   type: 'maritimo',
   L: 12.03, W: 2.35, H: 2.39, color: '#7d8388',
   openings: [], partitions: [], interiorDoors: [], objects: [], services: [], sharedWalls: [],
-  finishes: { floor: null, ceiling: null, skirting: null, walls: { A: null, B: null, C: null, D: null }, interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [] },
+  finishes: { floor: null, ceiling: null, skirting: null, walls: { A: null, B: null, C: null, D: null }, interiorWalls: { A: null, B: null, C: null, D: null }, exteriorZones: [], wallAssemblies: defaultWallAssembly() },
   bathFloor: null, floorDirection: 'length',
   electrical: defaultElectricalConfig(),
   seeInside: false, nextId: 1,
