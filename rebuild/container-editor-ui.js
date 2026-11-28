@@ -1,4 +1,5 @@
-import { CATALOG, CATALOG_BY_CODE, FAMILIES, findCatalog } from './container-catalog.js?v=4.18';
+import { CATALOG, CATALOG_BY_CODE, FAMILIES, findCatalog } from './container-catalog.js?v=4.21';
+import { WALL_LAYER_OPTIONS, WALL_LAYER_ROLES } from './wall-assembly.js?v=4.21';
 
 export function installEditor({ THREE, renderer, camera, controls, root, api, state, FACES, FLOOR, syncPanel }) {
   const $ = id => document.getElementById(id);
@@ -140,8 +141,45 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
   zoneSection.append(zoneTitle,zoneMaterialLabel,zoneAreaLabel,zoneWidthLabel,
     zoneULabel,zoneVLabel,zoneDirectionLabel,zoneHeight,zoneHint,zoneApply,zoneFeedback,zoneList);
   surfaceRemove.textContent='Retirar acabado de fachada completa';
+  // Sistema multicapa constructivo: una capa por rol para cada cara.
+  const assemblyDetails=document.createElement('details');
+  assemblyDetails.id='wall-assembly-inspector';
+  const assemblySummary=document.createElement('summary');
+  assemblySummary.textContent='V4.21 · Composición de muro multicapa';
+  const assemblyRoleLabel=document.createElement('label');assemblyRoleLabel.textContent='Tipo de capa';
+  const assemblyRole=document.createElement('select');assemblyRole.id='wall-assembly-role';
+  WALL_LAYER_ROLES.forEach(x=>assemblyRole.add(new Option(x.label,x.id)));
+  assemblyRole.value='structure';assemblyRoleLabel.append(assemblyRole);
+  const assemblyCodeLabel=document.createElement('label');assemblyCodeLabel.textContent='Material de la capa';
+  const assemblyCode=document.createElement('select');assemblyCode.id='wall-assembly-code';
+  assemblyCodeLabel.append(assemblyCode);
+  const assemblyThicknessLabel=document.createElement('label');
+  assemblyThicknessLabel.textContent='Espesor de capa (mm)';
+  const assemblyThickness=document.createElement('input');
+  assemblyThickness.id='wall-assembly-thickness';
+  assemblyThickness.type='number';assemblyThickness.step='0.05';assemblyThickness.min='.05';
+  assemblyThicknessLabel.append(assemblyThickness);
+  const assemblyApply=document.createElement('button');
+  assemblyApply.id='wall-assembly-apply';assemblyApply.type='button';
+  assemblyApply.textContent='Añadir / actualizar capa';
+  const assemblyList=document.createElement('div');assemblyList.id='wall-assembly-layers';
+  const assemblyTotal=document.createElement('strong');assemblyTotal.id='wall-assembly-total';
+  const assemblyFeedback=document.createElement('span');assemblyFeedback.id='wall-assembly-feedback';
+  assemblyFeedback.setAttribute('role','status');
+  const refreshAssemblyMaterials=()=>{
+    const choices=WALL_LAYER_OPTIONS[assemblyRole.value]||[];
+    assemblyCode.replaceChildren(...choices.map(x=>new Option(x[0]+' · '+x[1],x[0])));
+    assemblyThickness.value=choices[0]?.[2]??'10';
+  };
+  assemblyRole.addEventListener('change',refreshAssemblyMaterials);
+  assemblyCode.addEventListener('change',()=>{
+    assemblyThickness.value=WALL_LAYER_OPTIONS[assemblyRole.value]?.find(x=>x[0]===assemblyCode.value)?.[2]??'10';
+  });
+  refreshAssemblyMaterials();
+  assemblyDetails.append(assemblySummary,assemblyRoleLabel,assemblyCodeLabel,
+    assemblyThicknessLabel,assemblyApply,assemblyFeedback,assemblyTotal,assemblyList);
   surfaceCard.append(surfaceTitle,surfaceMaterialLabel,surfaceSize,surfaceRemove,zoneSection,
-    interiorDetails,surfaceSkirtingLabel);
+    assemblyDetails,interiorDetails,surfaceSkirtingLabel);
   $('inspector-body').appendChild(surfaceCard);
   function editSurfaceFinish(code){
     const selected=api.getSelected();
@@ -195,6 +233,44 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       row.append(desc,orient,remove);zoneList.appendChild(row);
     }
   }
+  function renderWallAssembly(face){
+    assemblyList.replaceChildren();
+    const takeoff=api.getConstructionTakeoff().wallAssemblies?.faces?.[face];
+    const layers=state.finishes.wallAssemblies?.[face]||[];
+    assemblyTotal.textContent=layers.length
+      ?'Espesor total: '+takeoff.totalThicknessMm.toFixed(2)+' mm · superficie: '+
+        takeoff.netAreaM2.toFixed(2)+' m² (menos vanos)'
+      :'Sin capas configuradas en esta cara';
+    for(const layer of layers){
+      const row=document.createElement('div');row.className='placed-entry';
+      const name=document.createElement('span');
+      const info=takeoff.layers.find(q=>q.role===layer.role);
+      name.textContent=layer.role+' · '+layer.code+' · '+layer.thicknessMm+' mm · '+
+        info.areaM2.toFixed(2)+' m²'+(info.accountedByFinishes?' (acabado contabilizado aparte)':'');
+      const edit=document.createElement('button');edit.type='button';edit.textContent='Editar';
+      edit.addEventListener('click',()=>{
+        assemblyRole.value=layer.role;refreshAssemblyMaterials();
+        assemblyCode.value=layer.code;assemblyThickness.value=layer.thicknessMm;
+      });
+      const remove=document.createElement('button');remove.type='button';remove.textContent='Quitar';
+      remove.className='alt';
+      remove.addEventListener('click',()=>{
+        const result=api.removeWallAssemblyLayer(face,layer.role);
+        assemblyFeedback.textContent=result.ok?'Capa eliminada':result.error;
+      });
+      row.append(name,edit,remove);assemblyList.append(row);
+    }
+  }
+  assemblyApply.addEventListener('click',()=>{
+    const selected=api.getSelected();
+    if(selected?.kind!=='wall')return;
+    const result=api.setWallAssemblyLayer(selected.id,assemblyRole.value,
+      assemblyCode.value,Number(assemblyThickness.value));
+    assemblyFeedback.textContent=result.ok
+      ?'Capa guardada en muro '+selected.id+' · espesor total '+result.totalThicknessMm.toFixed(2)+' mm'
+      :result.error;
+    if(!result.ok)hint(result.error,true);
+  });
   function editInteriorFinish(code) {
     const selected=api.getSelected();
     if (selected?.kind!=='wall') return;
@@ -606,6 +682,9 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       ['Piso total / Cielo:', `${t.floorAreaM2.toFixed(2)} m² (${(state.floorDirection || 'length') === 'width' ? 'a lo ancho' : 'a lo largo'})`],
       ['Piso baño:', `${t.bathFloorAreaM2.toFixed(2)} m²${t.bathFloor ? ' · ' + t.bathFloor.code : ''}`],
       ['Piso general restante:', `${t.remainingFloorAreaM2.toFixed(2)} m²`],
+      ...Object.entries(t.wallAssemblies?.byCodeM2||{}).sort().map(([code, area])=>
+        ['Muro multicapa '+code+':',area.toFixed(2)+' m² · '+
+          (t.wallAssemblies.byCodeVolumeM3[code]||0).toFixed(3)+' m³']),
       ...Object.entries(t.exteriorFinishByCodeM2 || {}).sort().map(([code, area]) =>
         ['Fachada exterior '+code+':',area.toFixed(2)+' m²']),
       ...Object.entries(t.floorByCodeM2).sort().map(([code, area]) =>
@@ -673,7 +752,8 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       surfaceMaterialLabel.firstChild.textContent=roof?'Terminación de cielo':'Acabado de fachada completa (opcional)';
       interiorDetails.hidden=roof;
       zoneSection.hidden=roof;
-      if(!roof)renderExteriorZoneList(face);
+      assemblyDetails.hidden=roof;
+      if(!roof){renderExteriorZoneList(face);renderWallAssembly(face);}
       if (!roof) {
         interiorMaterialSelect.replaceChildren(new Option('Sin revestimiento interior',''));
         CATALOG.filter(item=>item.mode==='wall-interior-finish')
