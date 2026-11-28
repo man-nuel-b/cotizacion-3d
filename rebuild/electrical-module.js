@@ -326,6 +326,96 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
       div.append(label,edit,move,remove);manualList.append(div);
     }
   }
+  function refreshRouteDestinations(){
+    const previous=routeDestination.value;
+    routeDestination.replaceChildren(...points.filter(p=>p.type!=='board').map(p=>
+      new Option(labels[p.type]+' '+p.id+' · '+(p.mount||'wall'),p.id)));
+    if(points.some(p=>p.id===previous&&p.type!=='board'))routeDestination.value=previous;
+  }
+  function showRouteInEditor(route){
+    routeDestination.value=route.pointId;
+    routeCircuit.value=route.circuitId;
+    routeConductors.value=String(route.conductorCount);
+    routeWaypoints.value=(route.waypoints||[]).map(p=>[p.x,p.y,p.z].join(', ')).join('\n');
+    routeFeedback.textContent='Editando '+route.id+'. Una lista vacía de vértices genera la ruta propuesta por cielo.';
+  }
+  function routeXYZ(){
+    const raw=routeWaypoints.value.trim();if(!raw)return null; // null = calculado por cielo
+    const lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    if(lines.length>40)throw Error('Máximo 40 vértices intermedios');
+    return lines.map((line,i)=>{
+      const values=line.split(/[,;\s]+/).filter(Boolean).map(Number);
+      if(values.length!==3||!values.every(Number.isFinite))throw Error('Línea '+(i+1)+': usa x, y, z en metros');
+      return {x:values[0],y:values[1],z:values[2]};
+    });
+  }
+  function drawRouteLayer(result){
+    if(routeLayer){
+      scene.remove(routeLayer);
+      routeLayer.traverse(node=>{if(node.geometry)node.geometry.dispose();
+        if(node.material)node.material.dispose();});
+    }
+    routeLayer=new THREE.Group();routeLayer.name='electrical_routes_3d';
+    for(const item of result.items){
+      const geometry=new THREE.BufferGeometry().setFromPoints(
+        item.polyline.map(x=>new THREE.Vector3(...x)));
+      const material=new THREE.LineBasicMaterial({color:0xffa64a,transparent:true,opacity:.95,depthTest:false});
+      const line=new THREE.Line(geometry,material);
+      line.userData.electricalRouteId=item.id;
+      line.renderOrder=90;routeLayer.add(line);
+    }
+    routeLayer.visible=toggle.checked;
+    scene.add(routeLayer);
+  }
+  function renderRouteList(){
+    refreshRouteDestinations();
+    routeList.replaceChildren();
+    let quantity;
+    try{quantity=summarizeElectricalRoutes(routes,points,state,electricalPointWorld,FLOOR);}
+    catch(error){routeFeedback.textContent=error.message;return;}
+    routeSummary.textContent='Trazado 3D: '+quantity.conduitM.toFixed(2)+' m de ducto · '+
+      quantity.cableM.toFixed(2)+' m de conductores sumados · '+
+      quantity.unroutedPoints+' puntos sin ruta manual (cantidades sin merma).';
+    drawRouteLayer(quantity);
+    for(const item of quantity.items){
+      const div=document.createElement('div');div.className='entry';
+      const desc=document.createElement('span');
+      desc.textContent=item.circuitId+' / '+item.pointId+' · '+item.conduitM.toFixed(2)+
+        ' m ducto / '+item.cableM.toFixed(2)+' m cable';
+      const edit=document.createElement('button');edit.type='button';edit.textContent='Editar';
+      edit.addEventListener('click',()=>{
+        const route=routes.find(x=>x.id===item.id);
+        if(route)showRouteInEditor(route);
+      });
+      const del=document.createElement('button');del.type='button';del.className='alt';del.textContent='Quitar';
+      del.addEventListener('click',()=>{
+        routes=routes.filter(x=>x.id!==item.id);
+        saveConfig();signature='';update();
+        routeFeedback.textContent='Recorrido retirado.';
+      });
+      div.append(desc,edit,del);routeList.append(div);
+    }
+  }
+  routeSave.addEventListener('click',()=>{
+    try{
+      const pointId=routeDestination.value;
+      if(!pointId)throw Error('Primero coloca un punto eléctrico manual');
+      const previous=routes.find(r=>r.pointId===pointId);
+      const newId='route-'+(Math.max(0,...routes.map(r=>Number(r.id.replace('route-',''))||0))+1);
+      const route={id:previous?.id||newId,pointId,circuitId:routeCircuit.value,
+        conductorCount:Number(routeConductors.value),waypoints:routeXYZ()};
+      const checked=sanitizeElectricalRoutes([...routes.filter(r=>r.pointId!==pointId),route],
+        points,state,electricalPointWorld,FLOOR);
+      routes=checked;
+      saveConfig();signature='';update();
+      routeFeedback.textContent='Recorrido '+route.id+' calculado y guardado. Trazado preliminar.';
+    }catch(error){routeFeedback.textContent=error.message;}
+  });
+  routeDestination.addEventListener('change',()=>{
+    const existing=routes.find(r=>r.pointId===routeDestination.value);
+    if(existing)showRouteInEditor(existing);
+    else{routeWaypoints.value='';routeFeedback.textContent='Ruta sugerida por la zona alta del contenedor';}
+  });
   function update(){
     loadConfig();
     // Nunca borrar silenciosamente puntos: el motor impide modificaciones incompatibles.
@@ -441,6 +531,7 @@ export function installElectricalUI({scene,state,FLOOR,camera,renderer,controls}
     saveConfig();
     if(layer)layer.visible=toggle.checked&&points.length===0;
     if(manualLayer)manualLayer.visible=toggle.checked;
+    if(routeLayer)routeLayer.visible=toggle.checked;
   });
   canvas.addEventListener('pointerdown',onDown,true);
   canvas.addEventListener('pointermove',onMove,true);
