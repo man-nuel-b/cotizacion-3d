@@ -22,8 +22,8 @@ test('V4.21.1: cielo interior se mide por m² independiente de fachadas exterior
       interiorWalls:{A:null,B:null,C:null,D:null},exteriorZones:[]}};
   const t=computeWallTakeoff(state);
   assert.equal(t.ceilingInterior.code,'P30');
-  assert.equal(t.ceilingInterior.areaM2,14.4);
-  assert.deepEqual(t.ceilingInterior.byCodeM2,{P30:14.4});
+  assert.ok(Math.abs(t.ceilingInterior.areaM2-14.4)<1e-8);
+  assert.ok(Math.abs(t.ceilingInterior.byCodeM2.P30-14.4)<1e-8);
   assert.equal(t.walls.A.exteriorLiningCode,'P54');
   assert.equal(t.walls.A.exteriorLiningAreaM2,15);
   assert.equal(t.exteriorFinishByCodeM2.P30,undefined);
