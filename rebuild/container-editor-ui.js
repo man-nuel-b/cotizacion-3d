@@ -1,5 +1,6 @@
 import { CATALOG, CATALOG_BY_CODE, FAMILIES, findCatalog } from './container-catalog.js?v=4.21';
 import { WALL_LAYER_OPTIONS, WALL_LAYER_ROLES } from './wall-assembly.js?v=4.21';
+import { CEILING_INTERIOR_CODES } from './ceiling-interior.js?v=4.21.1';
 
 export function installEditor({ THREE, renderer, camera, controls, root, api, state, FACES, FLOOR, syncPanel }) {
   const $ = id => document.getElementById(id);
@@ -60,7 +61,7 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
     hint('Orientación del piso actualizada.');
   });
 
-  // Inspector contextual para cubierta y las cuatro caras de muro.
+  // Inspector contextual para cielo interior y las cuatro caras exteriores de muro.
   const surfaceCard=document.createElement('section');
   surfaceCard.id='surface-inspector-card';surfaceCard.className='inspector-card';
   const surfaceTitle=document.createElement('h3');surfaceTitle.textContent='Revestimiento de superficie';
@@ -185,10 +186,10 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
     const selected=api.getSelected();
     if(!selected||!['roof','wall'].includes(selected.kind))return;
     const result=code
-      ? (selected.kind==='wall' ? api.setWallLining(selected.id,code) : api.setFinish(code))
+      ? (selected.kind==='wall' ? api.setWallLining(selected.id,code) : api.setCeilingInteriorFinish(code))
       : api.clearSurfaceFinish(selected.kind,selected.id);
     if(!result.ok){hint(result.error,true);return;}
-    hint('Revestimiento actualizado en el modelo 3D.');
+    hint(selected.kind === 'roof' ? 'Revestimiento del cielo interior aplicado bajo la cubierta.' : 'Revestimiento del muro actualizado en el modelo 3D.');
   }
   surfaceMaterialSelect.addEventListener('change',e=>editSurfaceFinish(e.target.value));
   zoneApply.addEventListener('click',()=>{
@@ -680,6 +681,8 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       ['Descuento por vanos:', `-${t.totalOpeningsAreaM2.toFixed(2)} m²`],
       ['Descuento muros compartidos:', `-${t.sharedDeductionM2.toFixed(2)} m²`],
       ['Piso total / Cielo:', `${t.floorAreaM2.toFixed(2)} m² (${(state.floorDirection || 'length') === 'width' ? 'a lo ancho' : 'a lo largo'})`],
+      ...Object.entries(t.ceilingInterior?.byCodeM2||{}).map(([code,area])=>
+        ['Cielo INTERIOR '+code+':',area.toFixed(2)+' m²']),
       ['Piso baño:', `${t.bathFloorAreaM2.toFixed(2)} m²${t.bathFloor ? ' · ' + t.bathFloor.code : ''}`],
       ['Piso general restante:', `${t.remainingFloorAreaM2.toFixed(2)} m²`],
       ...Object.entries(t.wallAssemblies?.byCodeM2||{}).sort().map(([code, area])=>
@@ -742,14 +745,15 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
     if(surfaceSelected){
       const roof=selection.kind==='roof';
       const face=selection.id;
-      const key=roof?'ceiling':'wall-exterior-finish';
       const selectedCode=roof?state.finishes.ceiling:state.finishes.walls[face];
-      const options=CATALOG.filter(item=>item.mode===key);
-      surfaceMaterialSelect.replaceChildren(new Option(roof?'Sin revestimiento adicional':'Sin terminación exterior',''));
+      const options=roof
+        ? CEILING_INTERIOR_CODES.map(code=>CATALOG_BY_CODE[code]).filter(Boolean)
+        : CATALOG.filter(item=>item.mode==='wall-exterior-finish');
+      surfaceMaterialSelect.replaceChildren(new Option(roof?'Sin revestimiento de cielo interior':'Sin terminación exterior',''));
       options.forEach(item=>surfaceMaterialSelect.add(new Option(item.code+' · '+item.name,item.code)));
       surfaceMaterialSelect.value=selectedCode||'';
-      surfaceTitle.textContent=roof?'Revestimiento de cielo':'Revestimientos exteriores · fachada';
-      surfaceMaterialLabel.firstChild.textContent=roof?'Terminación de cielo':'Acabado de fachada completa (opcional)';
+      surfaceTitle.textContent=roof?'Cielo interior · bajo la cubierta':'Revestimientos exteriores · fachada';
+      surfaceMaterialLabel.firstChild.textContent=roof?'Revestimiento interior del cielo':'Acabado de fachada completa (opcional)';
       interiorDetails.hidden=roof;
       zoneSection.hidden=roof;
       assemblyDetails.hidden=roof;
@@ -760,14 +764,14 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
           .forEach(item=>interiorMaterialSelect.add(new Option(item.code+' · '+item.name,item.code)));
         interiorMaterialSelect.value=state.finishes.interiorWalls?.[face]||'';
       }
-      $('properties-title').textContent=roof?'Modificar techo / cielo':'Modificar muro exterior · cara '+face;
-      $('inspector-subtitle').textContent=roof?'Selecciona la terminación del cielo.':'Agrega los m² que necesites por paños y define orientación horizontal o vertical.';
+      $('properties-title').textContent=roof?'Modificar cielo interior':'Modificar muro exterior · cara '+face;
+      $('inspector-subtitle').textContent=roof?'El acabado se instala por debajo de la cubierta exterior.':'Agrega los m² que necesites por paños y define orientación horizontal o vertical.';
       inspector.dataset.layout='basic';
       const span=face==='A'||face==='C'?state.L:state.W;
-      surfaceSize.textContent=roof?'Superficie bruta de referencia: '+(state.L*state.W).toFixed(2)+' m²':
+      surfaceSize.textContent=roof?'Área del cielo interior: '+(state.L*state.W).toFixed(2)+' m² · cubierta exterior sin cambios.':
         'Cara '+face+': '+(span*state.H).toFixed(2)+' m² brutos · '+
         api.getConstructionTakeoff().walls[face].netAreaM2.toFixed(2)+' m² netos (descontados vanos).';
-      surfaceSkirtingLabel.hidden=!roof;
+      surfaceSkirtingLabel.hidden=true; // Los zócalos corresponden a pisos/muros, nunca al cielo.
       surfaceSkirtingSelect.value=state.finishes.skirting||'';
       $('inspector-actions').hidden=true;
       $('properties-empty').hidden=true;form.hidden=true;
