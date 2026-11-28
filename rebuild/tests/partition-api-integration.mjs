@@ -710,7 +710,7 @@ test('V4.21: API del muro agrega y elimina capas con acabado sincronizado',()=>{
   const copy=api.getState();
   const next=fixture();
   good(next.api.setState(copy));
-  assert.deepEqual(next.api.getState().finishes.wallAssemblies.A,copy.finishes.wallAssemblies.A);
+  assert.equal(JSON.stringify(next.api.getState().finishes.wallAssemblies.A),JSON.stringify(copy.finishes.wallAssemblies.A));
   assert.equal(next.api.getState().finishes.interiorWalls.A,'P30');
   good(api.removeWallAssemblyLayer('A','interior'));
   assert.equal(state.finishes.interiorWalls.A,null);
