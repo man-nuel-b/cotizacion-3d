@@ -19,7 +19,7 @@ export const WALL_LAYER_OPTIONS=Object.freeze({
   barrier:[['BV-PE200','Polietileno vapor 200 µm',.2],['BH-150','Membrana hidrófuga 150 µm',.15]],
   interior:[['P30','Volcanita ST',15],['P31','Volcanita RH',15],['P32','Fibrocemento',6],
     ['P33','Terciado',12],['P34','OSB',9.5],['P35','PVC lavable',8],
-    ['P36','Revestimiento interior P36',12],['P37','Revestimiento interior P37',12],
+    ['P36','Cerámica/porcelanato muro',10],['P37','Impermeabilización membrana líquida',1],
     ['P46','Pintura látex',.3]]
 });
 export const WALL_LAYER_COLORS=Object.freeze({
