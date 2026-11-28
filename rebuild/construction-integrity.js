@@ -1,6 +1,7 @@
 // Núcleo geométrico puro: sin Three.js ni DOM. Cotas en metros.
 import { exteriorTakeoffForFace } from './exterior-finish-zones.js';
 import { wallAssemblyTakeoff } from './wall-assembly.js';
+import { ceilingFinishTakeoff } from './ceiling-interior.js';
 // Son restricciones preliminares, NO sustituyen cálculo estructural ni planos de taller.
 
 export const OPENING_REINFORCEMENT = Object.freeze({ window: 'P90', door: 'P91' });
@@ -951,7 +952,9 @@ export function computeWallTakeoff(state) {
     floorByCodeM2[bathFloor.code] = (floorByCodeM2[bathFloor.code] || 0) + bathFloorAreaM2;
   }
   const wallAssemblies = wallAssemblyTakeoff(state, walls);
+  const ceilingInterior = ceilingFinishTakeoff(state, floorAreaM2);
   return {
+    ceilingInterior,
     wallAssemblies,
     walls, partitions, interiorDoorsCount: interiorDoors.length, interiorDoorsByCode,
     partitionJunctions, partitionTJunctionsCount, partitionLJunctionsCount,
