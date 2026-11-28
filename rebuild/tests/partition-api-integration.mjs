@@ -725,7 +725,7 @@ test('V4.21.1: API aplica acabados interiores al cielo y no cambia las cuatro fa
   assert.equal(state.finishes.ceiling,'P30');
   assert.equal(state.finishes.walls.A,null);
   assert.equal(state.finishes.interiorWalls.A,null);
-  assert.equal(api.getConstructionTakeoff().ceilingInterior.byCodeM2.P30,14.4);
+  assert.ok(Math.abs(api.getConstructionTakeoff().ceilingInterior.byCodeM2.P30-14.4)<1e-8);
   assert.equal(api.setCeilingInteriorFinish('P54').ok,false);
   assert.equal(state.finishes.ceiling,'P30');
   good(api.setFinish('P16'));
