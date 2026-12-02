@@ -2,13 +2,14 @@
 // La geometría mide recorridos declarados; no verifica canalizaciones SEC ni cargas.
 const EPS=1e-6;
 const digits=n=>Math.round(n*1000)/1000;
+const automaticWaypoints=waypoints=>waypoints==null||(Array.isArray(waypoints)&&waypoints.length===0);
 export function routeBoardPosition(dims,position,floor=.14) {
   const board=position.find(p=>p.type==='board');
   if(board)return board.world;
   return [-dims.L/2+.48,floor+Math.min(1.5,dims.H-.35),-dims.W/2+.10];
 }
 export function defaultElectricalRoute(pointId, circuitId='C1', conductorCount=3) {
-  return {id:'route-1',pointId,circuitId,conductorCount,waypoints:[]};
+  return {id:'route-1',pointId,circuitId,conductorCount,waypoints:null};
 }
 export function routePolyline(route, points, dims,pointWorld,floor=.14) {
   const targets=points.filter(p=>p.type!=='board');
@@ -26,7 +27,7 @@ export function routePolyline(route, points, dims,pointWorld,floor=.14) {
     [targetPos[0],crown,boardPos[2]],
     [targetPos[0],crown,targetPos[2]]
   ];
-  const middle=route.waypoints===null||route.waypoints===undefined?auto:route.waypoints.map(p=>[p.x,p.y,p.z]);
+  const middle=automaticWaypoints(route.waypoints)?auto:route.waypoints.map(p=>[p.x,p.y,p.z]);
   return [boardPos,...middle,targetPos];
 }
 export function polylineLength(points) {
@@ -44,17 +45,17 @@ export function sanitizeElectricalRoutes(raw,points,dims,pointWorld,floor=.14) {
   if(!Array.isArray(raw)||raw.length>200)throw Error('Lista de recorridos eléctricos inválida');
   const seen=new Set(), destinations=new Set(), result=[];
   for(const r of raw) {
-    if(!r||typeof r!=='object'||Array.isArray(r)||!/^route-[1-9]\d*$/.test(r.id)||
+    if(!r||typeof r!=='object'||Array.isArray(r)||typeof r.id!=='string'||!/^route-[1-9]\d*$/.test(r.id)||
        seen.has(r.id)||destinations.has(r.pointId)||typeof r.pointId!=='string'||
-       !/^C([1-9]|1[0-2])$/.test(r.circuitId)||
+       typeof r.circuitId!=='string'||!/^C([1-9]|1[0-2])$/.test(r.circuitId)||
        !Number.isInteger(r.conductorCount)||r.conductorCount<2||r.conductorCount>6)
       throw Error('ID, circuito, destino o conductores del recorrido inválidos');
     if(r.boardId!==undefined&&(typeof r.boardId!=='string'||!points.some(p=>p.id===r.boardId&&p.type==='board')))
       throw Error('Tablero del recorrido inexistente');
-    if(r.waypoints!==null&&!Array.isArray(r.waypoints))throw Error('Lista de vértices del recorrido inválida');
+    if(r.waypoints!=null&&!Array.isArray(r.waypoints))throw Error('Lista de vértices del recorrido inválida');
     if(Array.isArray(r.waypoints)&&r.waypoints.length>40)throw Error('Máximo 40 vértices intermedios');
     const normalized={id:r.id,pointId:r.pointId,circuitId:r.circuitId,conductorCount:r.conductorCount,
-      waypoints:r.waypoints===null||r.waypoints===undefined?null:r.waypoints.map(q=>{
+      waypoints:automaticWaypoints(r.waypoints)?null:r.waypoints.map(q=>{
         if(!q||typeof q!=='object'||Array.isArray(q)||![q.x,q.y,q.z].every(Number.isFinite))throw Error('Coordenada de ruta inválida');
         const {x,y,z}=q;
         if(x< -dims.L/2-EPS||x>dims.L/2+EPS||z< -dims.W/2-EPS||z>dims.W/2+EPS||

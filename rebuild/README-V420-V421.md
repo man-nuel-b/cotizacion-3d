@@ -5,7 +5,7 @@
 En **Instalación eléctrica → Circuitos y canalizaciones 3D**:
 
 1. Añadir uno o más puntos eléctricos de ubicación exacta (V4.19).
-2. Elegir punto de destino y circuito C1–C6; indicar cantidad de conductores del tramo.
+2. Elegir punto de destino y circuito C1–C12; indicar cantidad de conductores del tramo.
 3. «Generar / guardar recorrido» traza una polilínea propuesta por la zona alta del contenedor desde el tablero manual (si existe) o el punto de tablero automático de referencia. Los extremos se derivan siempre de sus puntos 3D, de modo que un punto trasladado no conserva un extremo erróneo.
 4. Se pueden escribir vértices intermedios **x,y,z en metros relativos al centro del módulo**, uno por línea, para ajustar manualmente el trazado. Una lista vacía significa ruta propuesta por cielo.
 5. El visor dibuja la ruta y el resumen calcula longitudes de polilínea, metros de ducto y suma geométrica de metros de conductor (longitud × cantidad de conductores), con desglose por circuito y puntos pendientes de ruta.
@@ -35,3 +35,7 @@ Las capas de acabado exterior e interior se sincronizan con sus selectores de re
 ## Regresión y despliegue
 
 Se agregaron pruebas unitarias de rutas y muros, pruebas de API sobre estado persistente y escenarios E2E del navegador. Conservar los repositorios de otros productos sin modificaciones.
+
+### Ajuste de integridad de rutas
+
+Las rutas nuevas, las importaciones sin `waypoints` y las listas vacías se normalizan a `waypoints: null` (recorrido automático por cielo). Las listas no vacías conservan los vértices manuales. Los identificadores de ruta y circuito deben ser cadenas, sin coerción implícita. Se agregaron pruebas de equivalencia y rechazo de formatos inválidos.

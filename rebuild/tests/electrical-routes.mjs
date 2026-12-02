@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { electricalPointWorld, sanitizeElectricalConfig } from '../electrical-project-config.js';
-import { sanitizeElectricalRoutes, summarizeElectricalRoutes, polylineLength } from '../electrical-routes.js';
+import { defaultElectricalRoute, sanitizeElectricalRoutes, summarizeElectricalRoutes, polylineLength } from '../electrical-routes.js';
 
 const dimensions={L:6,W:2.4,H:2.5,partitions:[],interiorDoors:[]};
 const target={id:'el-1',type:'outlet',face:'A',u:2,v:.4};
@@ -39,4 +39,20 @@ test('V4.20: rutas persisten sin alterar proyectos eléctricos antiguos',()=>{
   const full=sanitizeElectricalConfig({...config,routes:[suggested]},dimensions);
   assert.equal(full.routes.length,1);
   assert.deepEqual(sanitizeElectricalConfig(JSON.parse(JSON.stringify(full)),dimensions),full);
+});
+
+test('V4.21.2: rutas automáticas nuevas, omitidas y vacías tienen el mismo trazado por cielo',()=>{
+  const expected=summarizeElectricalRoutes([suggested],[target],dimensions,electricalPointWorld);
+  const {waypoints,...legacy}=suggested;
+  for(const route of [defaultElectricalRoute('el-1'),legacy,{...suggested,waypoints:[]}]){
+    const normalized=sanitizeElectricalRoutes([route],[target],dimensions,electricalPointWorld);
+    assert.deepEqual(normalized,[suggested]);
+    assert.deepEqual(summarizeElectricalRoutes(normalized,[target],dimensions,electricalPointWorld),expected);
+    assert.deepEqual(summarizeElectricalRoutes([route],[target],dimensions,electricalPointWorld),expected);
+  }
+});
+test('V4.21.2: rechaza tipos de identificador y vértices coercibles',()=>{
+  for(const changes of [{id:['route-1']},{circuitId:['C1']},{waypoints:false},{waypoints:[{x:'0',y:1,z:0}]}]){
+    assert.throws(()=>sanitizeElectricalRoutes([{...suggested,...changes}],[target],dimensions,electricalPointWorld),/inválid/);
+  }
 });
