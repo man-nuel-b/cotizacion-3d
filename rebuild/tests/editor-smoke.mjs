@@ -1060,7 +1060,7 @@ test('BAT V4.19: editor eléctrico en mm aplica muro, tabique y cielo sin perder
   try{
     fixture=await prepare();
     const {page,errors}=fixture;
-    await page.locator('#electrical-tools summary').click();
+    await page.locator('#electrical-tools > summary').click();
     await page.locator('#electric-manual-type').selectOption('outlet');
     await page.locator('#electric-mount').selectOption('wall');
     await page.locator('#electric-face').selectOption('A');
@@ -1114,7 +1114,7 @@ test('BAT V4.20: ruta eléctrica manual con circuito y longitudes persistentes',
   try{
     fixture=await prepare();
     const {page,errors}=fixture;
-    await page.locator('#electrical-tools summary').first().click();
+    await page.locator('#electrical-tools > summary').click();
     await page.locator('#electric-mount').selectOption('wall');
     await page.locator('#electric-manual-type').selectOption('outlet');
     await page.locator('#electric-face').selectOption('A');
