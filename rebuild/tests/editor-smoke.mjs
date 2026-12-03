@@ -471,6 +471,8 @@ test('UI: crear tres tabiques consecutivos los reparte en bahías libres sin sup
       await btn.click();
       await page.waitForFunction(expected => window.Container3D.getState().partitions.length === expected,
         count, { timeout: 25000 });
+      assert.equal(await page.locator('#selection-inspector').isVisible(), true);
+      if (count < 3) await revealMainPanel(page);
     }
     const state = await page.evaluate(() => window.Container3D.getState());
     assert.equal(state.partitions.length, 3);
@@ -544,7 +546,12 @@ test('BAT V4.6: arrastrar tabique con mouse modifica el modelo y respeta autoSpa
       const result = api.addPartition({ axis: 'z', length: 2.24, height: 2.3,
         thickness: .1, autoSpan: true });
       const p = api.getState().partitions[0];
-      return { result, point: api.getScreenPoint(p.cx, .14 + p.height * .55, p.cz) };
+      // Un tabique sin placas tiene montantes visibles, no una superficie continua.
+       const studs = Math.max(1, Math.ceil(p.length / .4));
+       const localX = Math.round(studs / 2) * p.length / studs - p.length / 2;
+       const z = p.cz - localX;
+       return { result, point: api.getScreenPoint(p.cx, .14 + p.height * .55, z),
+         destination: api.getScreenPoint(p.cx + .6, .14 + p.height * .55, z) };
     });
     assert.equal(created.result.ok, true, created.result.error);
     assert.equal(created.point.visible, true);
@@ -552,7 +559,7 @@ test('BAT V4.6: arrastrar tabique con mouse modifica el modelo y respeta autoSpa
     const before = await page.evaluate(() => window.Container3D.getState().partitions[0]);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    await page.mouse.move(start.x + 85, start.y, { steps: 10 });
+    await page.mouse.move(created.destination.x, created.destination.y, { steps: 10 });
     await page.mouse.up();
     const after = await page.evaluate(() => window.Container3D.getState().partitions[0]);
     assert.notEqual(after.cx, before.cx, 'Arrastrar el tabique debe desplazarlo en X');
@@ -845,6 +852,8 @@ test('V4.9.3 UI: clic en tabique ocupado se rechaza, y Esc cancela modo de creac
       return api.addPartition({axis:'z',autoSpan:true,thickness:.1,height:2.3});
     });
     assert.equal(created.ok,true,created.error);
+    // El tabique recién creado abre la ficha; volver al panel de creación explícitamente.
+    await revealMainPanel(page);
     await page.locator('#new-partition-click-mode summary').click();
     await page.locator('#new-partition-axis').selectOption('x');
     await page.locator('#place-fitted-partition').click();
@@ -1060,7 +1069,7 @@ test('BAT V4.19: editor eléctrico en mm aplica muro, tabique y cielo sin perder
   try{
     fixture=await prepare();
     const {page,errors}=fixture;
-    await page.locator('#electrical-tools summary').click();
+    await page.locator('#electrical-tools > summary').click();
     await page.locator('#electric-manual-type').selectOption('outlet');
     await page.locator('#electric-mount').selectOption('wall');
     await page.locator('#electric-face').selectOption('A');
@@ -1114,7 +1123,7 @@ test('BAT V4.20: ruta eléctrica manual con circuito y longitudes persistentes',
   try{
     fixture=await prepare();
     const {page,errors}=fixture;
-    await page.locator('#electrical-tools summary').first().click();
+    await page.locator('#electrical-tools > summary').click();
     await page.locator('#electric-mount').selectOption('wall');
     await page.locator('#electric-manual-type').selectOption('outlet');
     await page.locator('#electric-face').selectOption('A');
@@ -1212,6 +1221,10 @@ test('BAT V4.21.1: cielo usa revestimiento INTERIOR bajo cubierta y conserva roo
     const copy=JSON.parse(JSON.stringify(detail.state));
     assert.equal((await page.evaluate(s=>window.Container3D.setState(s),copy)).ok,true);
     assert.equal((await page.evaluate(()=>window.Container3D.getState())).finishes.ceiling,'P30');
+    // Importar un proyecto limpia la selección por contrato; volver a seleccionar el cielo.
+    await page.locator('[data-edit-surface="roof:main"]').click();
+    await selector.waitFor({state:'visible'});
+    assert.equal(await selector.inputValue(),'P30');
     await selector.selectOption('');
     detail=await page.evaluate(()=>({
       state:window.Container3D.getState(),ceiling:window.Container3D.getCeilingFinishInfo()

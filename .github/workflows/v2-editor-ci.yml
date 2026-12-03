@@ -37,6 +37,8 @@ jobs:
           assert.equal(FAMILIES.length, 9);
           for (const c of CATALOG) assert.equal(CATALOG_BY_CODE[c.code], c);
           "
+      - name: Industrial planning deterministic tests
+        run: npm --prefix rebuild run test:industrial
       - name: Install isolated test dependencies
         run: npm install --prefix rebuild --no-save --no-package-lock three@0.160.0 playwright@1.58.2
       - name: Validate catalog models
