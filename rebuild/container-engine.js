@@ -137,7 +137,8 @@ function resizeSceneToViewport() {
   const height = Math.max(1, view.clientHeight || innerHeight);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  renderer.setSize(width, height);
+  const canvasSize = renderer.getSize(new THREE.Vector2());
+  if (canvasSize.x !== width || canvasSize.y !== height) renderer.setSize(width, height);
 }
 addEventListener('resize', resizeSceneToViewport);
 // Cambiar del modo libre a inspector acoplado modifica el viewport sin cambiar
@@ -1109,6 +1110,9 @@ const api = {
   // Proyección utilizada por superposiciones 2D y pruebas del arrastre real.
   getScreenPoint(x, y, z) {
     if (![x, y, z].every(Number.isFinite)) return null;
+    // La proyección debe usar la misma cámara y dimensiones que el raycast.
+    resizeSceneToViewport();
+    camera.updateMatrixWorld(true);
     const projected = new THREE.Vector3(x, y, z).project(camera);
     const rect = renderer.domElement.getBoundingClientRect();
     return { x: rect.left + (projected.x + 1) * rect.width / 2,
