@@ -64,3 +64,11 @@ test('Los muros exteriores ofrecen P50–P59 y los interiores quedan separados',
   assert.equal(CATALOG_BY_CODE.P45.mode, 'wall-exterior-finish');
   assert.equal(new Set(CATALOG.map(item => item.code)).size, CATALOG.length);
 });
+
+import { floorPatternRepeat } from '../container-object-models.js';
+test('Escala física de texturas de piso: formato 60x120, 60x60 y giro SPC',()=>{
+  assert.deepEqual(floorPatternRepeat('P03',4.8,2.4),[2,2]);
+  assert.deepEqual(floorPatternRepeat('P06',4.8,2.4),[4,2]);
+  assert.deepEqual(floorPatternRepeat('P01',4.8,1.6),[2,2]);
+  assert.deepEqual(floorPatternRepeat('P01',4.8,1.6,'width'),[1.6/2.4,4.8/.8]);
+});

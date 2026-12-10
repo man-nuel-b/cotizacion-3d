@@ -76,3 +76,27 @@ test('V4.19: JSON de muro legado sigue intacto; configuración inválida no modi
   assert.throws(()=>sanitizeElectricalConfig(raw,dims,[],[]),/inexistente/);
   assert.equal(raw.points[0].u,1.2);
 });
+
+import { calculateElectricalTakeoff } from '../electrical-takeoff.js';
+
+test('APU eléctrico: tarifa personalizada uniforme y BOM coherente con puntos adicionales',()=>{
+  const params={width:2.4,length:6,wallHeight:2.5,rooms:1,profile:'estandar'};
+  const points=Object.freeze([Object.freeze({type:'outlet'}),Object.freeze({type:'board'})]);
+  const prices=Object.freeze({labor_hour:21000,outlet_point:10000,board_kit:40000});
+  const base=calculateElectricalTakeoff(params,prices);
+  const result=calculateElectricalTakeoff(params,prices,points);
+  assert.equal(result.summary.outlets,base.summary.outlets+1);
+  assert.equal(result.summary.totalPoints,base.summary.totalPoints+1);
+  assert.equal(result.bom.find(x=>x.code==='EL-TAB').qty,2);
+  assert.equal(result.bom.find(x=>x.code==='EL-ENCH').subtotal,result.summary.outlets*10000);
+  assert.equal(result.apu.laborNet,Math.round(result.apu.laborHours*21000));
+  assert.equal(result.apu.materialsNet,result.bom.reduce((sum,item)=>sum+item.subtotal,0));
+  assert.equal(result.apu.totalNet,result.apu.materialsNet+result.apu.laborNet);
+  assert.equal(result.summary.conduitMeters,base.summary.conduitMeters);
+  assert.equal(result.summary.cableMeters,base.summary.cableMeters);
+  assert.deepEqual(calculateElectricalTakeoff(params,prices),base);
+  assert.equal(calculateElectricalTakeoff(params,{labor_hour:0},points).apu.laborNet,0);
+});
+test('APU eléctrico: un tipo manual desconocido no produce cantidades NaN',()=>{
+  assert.throws(()=>calculateElectricalTakeoff({profile:'estandar'}, {}, [{type:'unknown'}]),/inválido/);
+});

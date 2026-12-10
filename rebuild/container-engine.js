@@ -5,20 +5,20 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CATALOG, CATALOG_BY_CODE } from './container-catalog.js?v=4.21';
 import { isCeilingInteriorFinish } from './ceiling-interior.js?v=4.21.1';
 import { WALL_LAYER_COLORS, WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly } from './wall-assembly.js?v=4.21';
-import { createObjectModel, makeFinishMaterial } from './container-object-models.js?v=4.18';
+import { createObjectModel, makeFinishMaterial, floorPatternRepeat } from './container-object-models.js?v=4.21.4';
 import { validateExteriorZone, sanitizeExteriorZones } from './exterior-finish-zones.js?v=4.18';
-import { installEditor } from './container-editor-ui.js?v=4.21';
+import { installEditor } from './container-editor-ui.js?v=4.21.3';
 import { installElectricalUI, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-module.js?v=4.20';
 import { createDisposalContext, disposeHierarchy, disposeMaterial, disposeTexture } from './resource-disposal.js';
 import {
   interiorClearance, validateObjectInsideContainer, validatePartitionInsideContainer,
   resolvePartitionGeometry, resolveRotatedPartition, checkObjectCollisions, checkPartitionCollisions, reinforcementCodeFor,
-  withOpeningReinforcement, computeWallTakeoff, validateOpeningCornerClearance,
+  withOpeningReinforcement, computeWallTakeoff, validateOpeningFrameClearance, OPENING_FRAME_M, OPENING_SILL_M,
   validateSharedWallRegion, validateOpeningAgainstSharedWalls,
   validateInteriorDoor, validatePartitionSpecification, PARTITION_LINING_THICKNESS_M,
   classifyPartitionJunction, computePartitionJunctions, checkJunctionAgainstDoors, resolveMagneticPartitionMove, computeFreePartitionSpan,
   validateBathFloor, detectRectangularRoomAt
-} from './construction-integrity.js?v=4.21';
+} from './construction-integrity.js?v=4.21.3';
 
 /* ============ Tipos de contenedor ============ */
 const TYPES = {
@@ -94,7 +94,7 @@ sun.position.set(9, 15, 11);
 sun.castShadow = true;
 sun.shadow.mapSize.set(navigator.webdriver ? 512 : 2048, navigator.webdriver ? 512 : 2048);
 sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.07;
+sun.shadow.normalBias = 0.018;
 sun.shadow.radius = 3;
 scene.add(sun);
 
@@ -137,7 +137,8 @@ function resizeSceneToViewport() {
   const height = Math.max(1, view.clientHeight || innerHeight);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  renderer.setSize(width, height);
+  const canvasSize = renderer.getSize(new THREE.Vector2());
+  if (canvasSize.x !== width || canvasSize.y !== height) renderer.setSize(width, height);
 }
 addEventListener('resize', resizeSceneToViewport);
 // Cambiar del modo libre a inspector acoplado modifica el viewport sin cambiar
@@ -216,7 +217,7 @@ function profile(x0, x1) {
   return pts;
 }
 
-function panel(xa, xb, ya, yb, lw, mat) {
+function panel(xa, xb, ya, yb, lw, wallHeight, mat) {
   const { T, WALL, FLAT_INNER } = profileCfg;
   const pts = profile(xa, xb);
   const s = new THREE.Shape();
@@ -225,6 +226,12 @@ function panel(xa, xb, ya, yb, lw, mat) {
   for (let i = pts.length - 1; i >= 0; i--) s.lineTo(pts[i][0], FLAT_INNER ? 0 : pts[i][1]);
   s.closePath();
   const g = new THREE.ExtrudeGeometry(s, { depth: yb - ya, bevelEnabled: false, steps: 1 });
+  // UV global del paño: evita repetir o estirar el acabado en cada corte.
+  const positions = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < positions.count; i++) {
+    uv.setXY(i, positions.getX(i) / lw, (yb - positions.getZ(i)) / wallHeight);
+  }
+  uv.needsUpdate = true;
   g.rotateX(Math.PI / 2);
   g.translate(-lw / 2, yb, -WALL);
   const m = new THREE.Mesh(g, mat);
@@ -251,7 +258,7 @@ function wallPanels(lw, h, cuts, mat, seam = null) {
       y = Math.max(y, b);
     }
     if (y < h - 1e-4) free.push([y, h]);
-    for (const [ya, yb] of free) if (yb - ya > 1e-3) group.add(panel(xa, xb, ya, yb, lw, mat));
+    for (const [ya, yb] of free) if (yb - ya > 1e-3) group.add(panel(xa, xb, ya, yb, lw, h, mat));
   }
   if (seam) {
     for (let x = seam.every; x < lw - 0.2; x += seam.every) {
@@ -340,7 +347,7 @@ function validateOpening(o, excludeId = null, ref = state) {
     const isDoorCatalog = ['cut-door', 'door-wood', 'door-mdf', 'door-steel'].includes(item.visual);
     if ((o.type === 'door') !== isDoorCatalog) return 'La partida no corresponde al tipo de abertura';
   }
-  const cornerError = validateOpeningCornerClearance(o, lw);
+  const cornerError = validateOpeningFrameClearance(o, lw, ref.H);
   if (cornerError) return cornerError;
   const sharedError = validateOpeningAgainstSharedWalls(o, ref.sharedWalls || []);
   if (sharedError) return sharedError;
@@ -356,7 +363,7 @@ function validateOpening(o, excludeId = null, ref = state) {
 function buildOpening(o, lw, m, parent) {
   const { WALL } = profileCfg;
   const g = new THREE.Group();
-  const w = o.w, h = o.h, fb = 0.05, fd = Math.max(0.09, WALL + 0.03);
+  const w = o.w, h = o.h, fb = OPENING_FRAME_M, fd = Math.max(0.09, WALL + 0.03);
   const frameMat = selectedEntity?.kind === 'opening' && selectedEntity.id === o.id ? m.yellow : o.type === 'window' ? m.alu : m.frame;
   g.position.set(o.u + w / 2 - lw / 2, FLOOR + o.v + h / 2, -WALL / 2 + (fd - WALL) / 2);
 
@@ -369,7 +376,7 @@ function buildOpening(o, lw, m, parent) {
   if (o.type === 'door') {
     const leaf = o.catalogCode === 'P80' ? m.wood : o.catalogCode === 'P81' ? m.light : m.door;
     box(w - 0.02, h - 0.02, 0.035, leaf, 0, 0, -0.012, g);
-    box(w - 0.72, h - 0.8, 0.012, m.doorInset, 0, 0, 0.012, g);
+    if (w > .72 && h > .8) box(w - 0.72, h - 0.8, 0.012, m.doorInset, 0, 0, 0.012, g);
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 12), m.chrome);
     handle.rotation.z = Math.PI / 2;
     handle.position.set(w / 2 - 0.1, 0, 0.032);
@@ -377,11 +384,26 @@ function buildOpening(o, lw, m, parent) {
     g.add(handle);
     for (const fy of [-0.35, 0.35]) box(0.04, 0.1, 0.02, m.chrome, -w / 2 + 0.02, fy * h, 0.02, g);
   } else {
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, h - 0.02, 0.01), m.glass);
-    glass.position.z = -0.01;
-    g.add(glass);
-    if (w > 1) box(0.035, h, 0.05, m.alu, 0, 0, 0, g);
-    box(w + 0.1, 0.03, 0.14, m.alu, 0, -h / 2 - fb - 0.015, 0.03, g);
+    // Dos hojas correderas reales en carriles distintos, no una placa de
+    // cristal continua atravesada por un montante.
+    const sliding = w >= .8 && h >= .35;
+    const count = sliding ? 2 : 1;
+    const sashW = w / count, sash = Math.min(.028, sashW / 8, h / 8);
+    for (let i = 0; i < count; i++) {
+      const x = -w / 2 + sashW * (i + .5);
+      const z = sliding ? (i === 0 ? -.018 : .018) : 0;
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(sashW - 2*sash, h - 2*sash, .006), m.glass);
+      glass.position.set(x, 0, z);
+      glass.userData.isOpeningGlass = true;
+      g.add(glass);
+      for (const side of [-1,1]) {
+        box(sash, h, .022, m.alu, x + side*(sashW-sash)/2, 0, z, g);
+        box(sashW-2*sash, sash, .022, m.alu, x, side*(h-sash)/2, z, g);
+      }
+      if (sliding) box(.012, Math.min(.12,h*.28), .012, m.chrome,
+        x + (i===0 ? 1 : -1)*(sashW/2-2*sash), 0, z+.018, g);
+    }
+    box(w + 2 * fb, OPENING_SILL_M, 0.14, m.alu, 0, -h / 2 - fb - OPENING_SILL_M / 2, 0.03, g);
     if (o.bars) {
       const n = Math.max(2, Math.round(w / 0.12));
       for (let i = 1; i < n; i++) box(0.016, h, 0.016, m.bars, -w / 2 + (w * i) / n, 0, zFront + 0.012, g);
@@ -532,18 +554,22 @@ function build() {
     seam: mat({ color: 0x8e9396, roughness: 0.6, metalness: 0.2 }),
   };
   m.glass.depthWrite = false;
+  m.glass.side = THREE.FrontSide;
   m.wood.map.needsUpdate = true; m.wood.map.repeat.set(L / 2, 1);
   ownedTextures.push(m.wood.map);
 
   let floorMat;
+  const floorL = L - 2 * WALL - .02, floorW = W - 2 * WALL - .02;
   if (state.finishes.floor) {
     floorMat = makeFinishMaterial(THREE, state.finishes.floor,
-      matObj => owned.push(matObj), t => ownedTextures.push(t), Math.max(1, L / 2), Math.max(1, W));
+      matObj => owned.push(matObj), t => ownedTextures.push(t),
+      ...floorPatternRepeat(state.finishes.floor, floorL, floorW, state.floorDirection));
   } else if (cfg.floor === 'wood') {
     // Copia independiente: la textura original también se usa en puertas/otros objetos.
     floorMat = m.wood.clone();
     owned.push(floorMat);
     floorMat.map = m.wood.map.clone();
+    floorMat.map.repeat.set(...floorPatternRepeat('baseWood', floorL, floorW, state.floorDirection));
     ownedTextures.push(floorMat.map);
   } else {
     floorMat = cfg.floor === 'alu' ? m.floorAlu : m.floorVinyl;
@@ -560,7 +586,7 @@ function build() {
   if (bath && Number.isFinite(bath.cx) && Number.isFinite(bath.cz)) {
     const bathMaterial = makeFinishMaterial(THREE, bath.code,
       material => owned.push(material), texture => ownedTextures.push(texture),
-      Math.max(1, bath.length / 0.6), Math.max(1, bath.width / 0.6));
+      ...floorPatternRepeat(bath.code, bath.length, bath.width, state.floorDirection));
     orientFloorMaterial(bathMaterial, state.floorDirection);
     const finish = box(bath.length, 0.006, bath.width, bathMaterial,
       bath.cx, FLOOR + 0.004, bath.cz, root);
@@ -596,7 +622,9 @@ function build() {
   }
 
   if (state.type !== 'modular') {
-    for (const s of [-1, 1]) for (const x of [-1.9, 1.9]) box(0.36, 0.09, 0.11, m.dark, x, 0.07, s * (W / 2 - 0.05 + 0.006), root);
+    // No dibujar bolsillos de horquilla fuera de contenedores acortados.
+    const offset = Math.min(1.9, L / 2 - .40);
+    for (const s of [-1, 1]) for (const x of [-offset, offset]) box(0.36, 0.09, 0.11, m.dark, x, 0.07, s * (W / 2 - 0.05 + 0.006), root);
   }
 
   const seam = cfg.seam ? { every: cfg.seam, mat: m.seam } : null;
@@ -1049,6 +1077,20 @@ function markChanged(partialObjectsOnly = false) {
 const api = {
   types: Object.keys(TYPES),
   catalog: CATALOG.map(({ code, name, family, mode }) => ({ code, name, family, mode })),
+  getOpeningRenderedBounds(id) {
+    const opening = state.openings.find(o => o.id === id);
+    if (!opening) return null;
+    const wall = walls.find(w => w.face === opening.face);
+    const group = wall?.group.children.find(node => node.isGroup && node.userData.openingId === id);
+    if (!group) return null;
+    group.updateWorldMatrix(true, true);
+    const bounds = new THREE.Box3().setFromObject(group);
+    const long = FACES[opening.face].long;
+    let glassPanes=0; group.traverse(node=>{if(node.userData.isOpeningGlass)glassPanes++;});
+    return { glassPanes, minHorizontal: long ? bounds.min.x : bounds.min.z,
+      maxHorizontal: long ? bounds.max.x : bounds.max.z,
+      minY: bounds.min.y, maxY: bounds.max.y };
+  },
   getWallThickness() { return profileCfg.WALL; },
   getInteriorClearance() { return interiorClearance(profileThicknessFor()); },
 
@@ -1083,7 +1125,8 @@ const api = {
       if (!mesh) return null;
       const texture = mesh.material?.map;
       return { code: mesh.userData.bathFloorCode || state.finishes.floor || null,
-        hasTexture: !!texture, rotationRadians: texture?.rotation ?? null };
+        hasTexture: !!texture, rotationRadians: texture?.rotation ?? null,
+        repeatX: texture?.repeat.x ?? null, repeatY: texture?.repeat.y ?? null };
     };
     return {
       direction: state.floorDirection,
@@ -1109,6 +1152,9 @@ const api = {
   // Proyección utilizada por superposiciones 2D y pruebas del arrastre real.
   getScreenPoint(x, y, z) {
     if (![x, y, z].every(Number.isFinite)) return null;
+    // La proyección debe usar la misma cámara y dimensiones que el raycast.
+    resizeSceneToViewport();
+    camera.updateMatrixWorld(true);
     const projected = new THREE.Vector3(x, y, z).project(camera);
     const rect = renderer.domElement.getBoundingClientRect();
     return { x: rect.left + (projected.x + 1) * rect.width / 2,

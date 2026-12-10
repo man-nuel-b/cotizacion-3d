@@ -190,8 +190,8 @@ export function createObjectModel(THREE, item, trackMaterial) {
 }
 
 const FINISH = {
-  P01: ['#a78058', 'wood'], P02: ['#cdb492', 'wood'], P03: ['#9a9d9a', 'tile'],
-  P04: ['#c8c8c1', 'speckle'], P05: ['#8a9ba5', 'speckle'], P06: ['#929494', 'tile'],
+  P01: ['#a78058', 'wood'], P02: ['#cdb492', 'wood'], P03: ['#a5a49d', 'tile'],
+  P04: ['#c8c8c1', 'speckle'], P05: ['#8a9ba5', 'speckle'], P06: ['#737b80', 'tile'],
   P07: ['#9aa8aa', 'epoxy'], P47: ['#9b7951', 'osb'], P30: ['#e7e3db', 'plain'],
   P31: ['#a7c6b4', 'plain'], P32: ['#aeb2b1', 'cement'], P33: ['#b69068', 'wood'],
   P34: ['#a68a65', 'osb'], P35: ['#e4e8e8', 'pvc'], P44: ['#ad6954', 'plain'],
@@ -204,6 +204,15 @@ const FINISH = {
   P56: ['#abb5bd', 'metal-rib'], P57: ['#beb7a7', 'fiber-panel'],
   P58: ['#777c76', 'stone'], P59: ['#b28b5e', 'wood-siding']
 };
+
+// Dimensiones referenciales del patrón completo (no de una única pieza).
+// Una textura cerámica contiene 2×2 piezas; la de SPC, cuatro hileras.
+export function floorPatternRepeat(code, length, width, direction = 'length') {
+  const periods = {P01:[2.4,.8], P02:[2.4,.8], P03:[2.4,1.2], P06:[1.2,1.2],
+    P47:[2.44,1.22], baseWood:[2.4,1.2]};
+  const [u,v] = Object.hasOwn(periods,code) ? periods[code] : [1,1];
+  return direction === 'width' ? [width/u,length/v] : [length/u,width/v];
+}
 
 export function makeFinishMaterial(THREE, code, registerMaterial, registerTexture, repeatX = 5, repeatY = 3) {
   const info = FINISH[code] || ['#d4d2cb', 'plain'], [color, pattern] = info;
@@ -229,8 +238,20 @@ export function makeFinishMaterial(THREE, code, registerMaterial, registerTextur
       }
     }
   }
+  if (code === 'P01' || code === 'P02') {
+    // Hileras y juntas alternadas de tablones, además de la veta de madera.
+    for (let row = 0; row < 4; row++) {
+      const y = row * 128;
+      g.fillStyle = row % 2 ? 'rgba(58,34,14,.065)' : 'rgba(255,245,218,.055)';
+      g.fillRect(0, y, 512, 128);
+      g.fillStyle = 'rgba(49,31,16,.48)'; g.fillRect(0, y, 512, 1.5);
+      for (let x = (row % 2) * 128; x < 512; x += 256) {
+        g.fillRect(x, y, 1.5, 128);
+      }
+    }
+  }
   if (pattern === 'tile' || pattern === 'pvc') {
-    g.strokeStyle = 'rgba(50,50,55,.17)'; g.lineWidth = pattern === 'tile' ? 3 : 2;
+    g.strokeStyle = pattern === 'tile' ? 'rgba(50,50,55,.35)' : 'rgba(50,50,55,.17)'; g.lineWidth = pattern === 'tile' ? 3 : 2;
     const step = pattern === 'tile' ? 256 : 64;
     for (let x = 0; x <= 512; x += step) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 512); g.stroke(); }
     if (pattern === 'tile') for (let y = 0; y <= 512; y += 256) { g.beginPath(); g.moveTo(0, y); g.lineTo(512, y); g.stroke(); }

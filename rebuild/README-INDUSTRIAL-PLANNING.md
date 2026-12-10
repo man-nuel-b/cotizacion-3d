@@ -1,0 +1,7 @@
+# CUBIKEITOR: laboratorio industrial V4.22-dev
+Abrir industrial-planning.html desde el catálogo o directamente bajo rebuild/. No requiere Three.js ni CDN.
+El JSON de ejemplo es independiente del editor actual. No es un respaldo del editor. Las medidas de esta herramienta están en mm enteros (el editor legado utiliza metros).
+Incluye cálculo de módulos coplanares con giros 0/90, contactos entre módulos, paños ciegos, corte FFD 1D separado por familia con kerf conservador, redes sanitarias manuales, candidatos AABB, presupuesto manual y cronograma por dependencias. Exporta JSON y SVG esquemático.
+No deduce automáticamente muros compartidos, no genera vanos ni cálculo estructural, no combina sobrantes de familias distintas, no calcula fittings exactos ni pendientes normativas, no representa redes eléctricas ni verifica colisiones exactas. Las partidas y precios se introducen manualmente. El margen se calcula sobre venta neta. La ausencia de precio impide total comercial.
+Pendientes: integración bidireccional con editor 3D y proyectos persistentes, modelos 3D de estructuras/redes, multicontenedor multinivel, optimización de planchas 2D, planos de taller DXF/IFC/PDF, catálogo APU/proveedores, control de producción real, PBR, IA y multiempresa. No se declaran implementadas.
+Pruebas: cd rebuild && npm run test:industrial. También en CI del editor. No deshabilitar las pruebas E2E existentes.

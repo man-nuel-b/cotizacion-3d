@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
@@ -48,6 +49,19 @@ async function prepare() {
 async function close({ server, browser }) {
   if (browser) await browser.close();
   if (server) await new Promise(resolve => server.close(resolve));
+}
+
+// Visual QA evidence is opt-in locally and required by the editor CI.
+async function captureVisualEvidence(page, name) {
+  if (process.env.BAT_CAPTURE_VISUAL !== '1') return;
+  await page.locator('#view canvas').waitFor({ state: 'visible' });
+  await page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.screenshot({
+    path: path.join(os.tmpdir(), 'bat-v2-editor-' + name + '.png'),
+    animations: 'disabled',
+    timeout: 45000
+  });
 }
 
 async function revealMainPanel(page) {
@@ -109,6 +123,7 @@ test('BAT V2: catálogo 70 partidas, selección de objetos, edición y exportaci
       return meshes;
     });
     assert.ok(rendered >= 6, 'El WC debe existir como un modelo 3D compuesto por varias mallas');
+    await captureVisualEvidence(page, '01-catalog-window');
     assert.deepEqual(errors, [], errors.join('\n'));
   } finally { if (fixture) await close(fixture); }
 });
@@ -152,6 +167,17 @@ test('BAT V2 reforzado: esquineros, zona compartida, cubicación por cara y JSON
       type: 'window', face: 'A', w: 1.2, h: 1, u: 1.0, v: 0.9, bars: false
     }));
     assert.equal(valid.ok, true);
+    const rejectedFrame = await page.evaluate(id => {
+      const api = window.Container3D, before = api.getState();
+      const side = api.updateOpening(id, {u:.14});
+      const top = api.updateOpening(id, {v:before.H-1});
+      const bottom = api.updateOpening(id, {v:0});
+      return {side,top,bottom,unchanged:JSON.stringify(api.getState())===JSON.stringify(before)};
+    }, valid.id);
+    assert.match(rejectedFrame.side.error,/esquinero/);
+    assert.match(rejectedFrame.top.error,/superior/);
+    assert.match(rejectedFrame.bottom.error,/inferior/);
+    assert.equal(rejectedFrame.unchanged,true);
     await revealMainPanel(page);
     await page.locator('#shared-wall-config summary').click();
     await page.locator('#shared-face').selectOption('A');
@@ -367,6 +393,7 @@ test('BAT V4.4: editor aplica revestimientos A/B y aislación por tabique y desc
     assert.ok(after.totalPartitionLiningAreaM2 > before.totalPartitionLiningAreaM2);
     assert.ok(after.totalPartitionInsulationAreaM2 > before.totalPartitionInsulationAreaM2);
     assert.match(await page.locator('#takeoff-summary').innerText(), /Placas en tabiques/);
+    await captureVisualEvidence(page, '02-partition-door');
     assert.deepEqual(errors, [], errors.join('\n'));
   } finally { if (fixture) await close(fixture); }
 });
@@ -471,6 +498,8 @@ test('UI: crear tres tabiques consecutivos los reparte en bahías libres sin sup
       await btn.click();
       await page.waitForFunction(expected => window.Container3D.getState().partitions.length === expected,
         count, { timeout: 25000 });
+      assert.equal(await page.locator('#selection-inspector').isVisible(), true);
+      if (count < 3) await revealMainPanel(page);
     }
     const state = await page.evaluate(() => window.Container3D.getState());
     assert.equal(state.partitions.length, 3);
@@ -544,7 +573,12 @@ test('BAT V4.6: arrastrar tabique con mouse modifica el modelo y respeta autoSpa
       const result = api.addPartition({ axis: 'z', length: 2.24, height: 2.3,
         thickness: .1, autoSpan: true });
       const p = api.getState().partitions[0];
-      return { result, point: api.getScreenPoint(p.cx, .14 + p.height * .55, p.cz) };
+      // Un tabique sin placas tiene montantes visibles, no una superficie continua.
+       const studs = Math.max(1, Math.ceil(p.length / .4));
+       const localX = Math.round(studs / 2) * p.length / studs - p.length / 2;
+       const z = p.cz - localX;
+       return { result, point: api.getScreenPoint(p.cx, .14 + p.height * .55, z),
+         destination: api.getScreenPoint(p.cx + .6, .14 + p.height * .55, z) };
     });
     assert.equal(created.result.ok, true, created.result.error);
     assert.equal(created.point.visible, true);
@@ -552,7 +586,7 @@ test('BAT V4.6: arrastrar tabique con mouse modifica el modelo y respeta autoSpa
     const before = await page.evaluate(() => window.Container3D.getState().partitions[0]);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    await page.mouse.move(start.x + 85, start.y, { steps: 10 });
+    await page.mouse.move(created.destination.x, created.destination.y, { steps: 10 });
     await page.mouse.up();
     const after = await page.evaluate(() => window.Container3D.getState().partitions[0]);
     assert.notEqual(after.cx, before.cx, 'Arrastrar el tabique debe desplazarlo en X');
@@ -608,6 +642,7 @@ test('UI: piso de baño, área restante, rechazo de dimensiones y borrado', { ti
     assert.ok(Math.abs(actual.area.bathFloorAreaM2 - 2.4) < 1e-8);
     assert.ok(Math.abs(actual.area.floorAreaM2 - actual.area.remainingFloorAreaM2 - 2.4) < 1e-8);
     assert.match(await page.locator('#takeoff-summary').innerText(), /Piso general restante/);
+    await captureVisualEvidence(page, '03-bath-floor');
     await page.locator('#bath-floor-length').fill('100');
     await page.locator('#bath-floor-apply').click();
     assert.match(await page.locator('#bath-floor-message').innerText(), /exceden/);
@@ -716,6 +751,8 @@ test('V4.9 piso longitudinal/transversal rota la textura real sin cambiar áreas
     }));
     assert.equal(turned.state.floorDirection, 'width');
     assert.ok(Math.abs(turned.floor.general.rotationRadians - Math.PI / 2) < 1e-7);
+    assert.ok(Math.abs(turned.floor.general.repeatX * 2.4 - initial.floor.general.repeatY * .8)<1e-7);
+    assert.ok(Math.abs(turned.floor.general.repeatY * .8 - initial.floor.general.repeatX * 2.4)<1e-7);
     assert.equal(turned.area, initial.area);
     assert.match(await page.locator('#takeoff-summary').innerText(), /a lo ancho/);
     // El importador restablece el selector y vuelve a girar la textura.
@@ -845,6 +882,8 @@ test('V4.9.3 UI: clic en tabique ocupado se rechaza, y Esc cancela modo de creac
       return api.addPartition({axis:'z',autoSpan:true,thickness:.1,height:2.3});
     });
     assert.equal(created.ok,true,created.error);
+    // El tabique recién creado abre la ficha; volver al panel de creación explícitamente.
+    await revealMainPanel(page);
     await page.locator('#new-partition-click-mode summary').click();
     await page.locator('#new-partition-axis').selectOption('x');
     await page.locator('#place-fitted-partition').click();
@@ -960,6 +999,7 @@ test('V4.11: inspector acoplado permite ver el modelo y editar medidas en vivo c
     assert.ok(boxes.viewRight <= boxes.left - 6, 'Inspector nunca cubre el visor 3D');
     assert.equal(boxes.canvasWidth, boxes.viewWidth, 'WebGL adapta su tamaño al área de trabajo');
     assert.equal(boxes.catalogVisible, true);
+    await captureVisualEvidence(page, '04-context-inspector');
 
     await page.locator('#prop-x').fill('1.2');
     await page.waitForFunction(() => Math.abs(window.Container3D.getState().partitions[0].cx - 1.2) < 1e-9);
@@ -1060,7 +1100,7 @@ test('BAT V4.19: editor eléctrico en mm aplica muro, tabique y cielo sin perder
   try{
     fixture=await prepare();
     const {page,errors}=fixture;
-    await page.locator('#electrical-tools summary').click();
+    await page.locator('#electrical-tools > summary').click();
     await page.locator('#electric-manual-type').selectOption('outlet');
     await page.locator('#electric-mount').selectOption('wall');
     await page.locator('#electric-face').selectOption('A');
@@ -1114,7 +1154,7 @@ test('BAT V4.20: ruta eléctrica manual con circuito y longitudes persistentes',
   try{
     fixture=await prepare();
     const {page,errors}=fixture;
-    await page.locator('#electrical-tools summary').first().click();
+    await page.locator('#electrical-tools > summary').click();
     await page.locator('#electric-mount').selectOption('wall');
     await page.locator('#electric-manual-type').selectOption('outlet');
     await page.locator('#electric-face').selectOption('A');
@@ -1130,6 +1170,7 @@ test('BAT V4.20: ruta eléctrica manual con circuito y longitudes persistentes',
     assert.equal(value.electrical.routes?.length,1);
     assert.equal(value.electrical.routes[0].circuitId,'C2');
     assert.match(await page.locator('#electric-route-summary').innerText(),/ducto/);
+    await captureVisualEvidence(page, '05-electrical-route');
     await page.locator('#electric-route-waypoints').fill('0, 2.20, -0.60');
     await page.locator('#electric-route-save').click();
     value=await page.evaluate(()=>window.Container3D.getState());
@@ -1206,18 +1247,65 @@ test('BAT V4.21.1: cielo usa revestimiento INTERIOR bajo cubierta y conserva roo
     assert.ok(detail.ceiling.yM<detail.ceiling.roofTopM);
     assert.equal(detail.takeoff.ceilingInterior.byCodeM2.P30,detail.state.L*detail.state.W);
     assert.ok(Math.abs(detail.roof.maxY-baseline.maxY)<.001);
+    await captureVisualEvidence(page, '06-interior-ceiling');
     const rejected=await page.evaluate(()=>window.Container3D.setCeilingInteriorFinish('P54'));
     assert.equal(rejected.ok,false);
     assert.equal((await page.evaluate(()=>window.Container3D.getState())).finishes.ceiling,'P30');
     const copy=JSON.parse(JSON.stringify(detail.state));
     assert.equal((await page.evaluate(s=>window.Container3D.setState(s),copy)).ok,true);
     assert.equal((await page.evaluate(()=>window.Container3D.getState())).finishes.ceiling,'P30');
+    // Importar un proyecto limpia la selección por contrato; volver a seleccionar el cielo.
+    await page.locator('[data-edit-surface="roof:main"]').click();
+    await selector.waitFor({state:'visible'});
+    assert.equal(await selector.inputValue(),'P30');
     await selector.selectOption('');
     detail=await page.evaluate(()=>({
       state:window.Container3D.getState(),ceiling:window.Container3D.getCeilingFinishInfo()
     }));
     assert.equal(detail.state.finishes.ceiling,null);
     assert.equal(detail.ceiling.meshPresent,false);
+    assert.deepEqual(errors,[],errors.join('\n'));
+  }finally{if(fixture)await close(fixture);}
+});
+
+
+test('V4.21.3: ventana completa dentro de los cuatro perfiles en las cuatro caras', {timeout:180000}, async()=>{
+  let fixture;
+  try {
+    fixture=await prepare();
+    const {page,errors}=fixture;
+    const results=await page.evaluate(()=>{
+      const api=window.Container3D;
+      const {L,W,H}=api.getState();
+      const records=[];
+      for(const face of ['A','B','C','D']){
+        const span=face==='A'||face==='C'?L:W;
+        for(const u of [.19,span-.19-.8]){
+          for(const v of [.08,H-.15-.7]){
+            const added=api.addOpening({type:'window',face,w:.8,h:.7,u,v});
+            if(!added.ok){records.push({face,error:added.error});continue;}
+            const bounds=api.getOpeningRenderedBounds(added.id);
+            records.push({face,span,H,bounds});
+            api.removeOpening(added.id);
+          }
+        }
+      }
+      return records;
+    });
+    assert.equal(results.length,16);
+    for(const r of results){
+      assert.ok(r.bounds,JSON.stringify(r));
+      assert.ok(r.bounds.minHorizontal>=-r.span/2+.14-1e-6,JSON.stringify(r));
+      assert.ok(r.bounds.maxHorizontal<=r.span/2-.14+1e-6,JSON.stringify(r));
+      assert.ok(r.bounds.minY>=.14-1e-6,JSON.stringify(r));
+      assert.ok(r.bounds.maxY<=.14+r.H-.10+1e-6,JSON.stringify(r));
+    }
+    const added=await page.evaluate(()=>window.Container3D.addOpening({type:'window',face:'A',w:1.2,h:1,u:1,v:.08}));
+    assert.equal(added.ok,true,added.error);
+    const windowBounds=await page.evaluate(id=>window.Container3D.getOpeningRenderedBounds(id),added.id);
+    assert.equal(windowBounds.glassPanes,2);
+    await page.evaluate(()=>window.Container3D.selectEntity(null));
+    await captureVisualEvidence(page,'07-window-bottom-clearance');
     assert.deepEqual(errors,[],errors.join('\n'));
   }finally{if(fixture)await close(fixture);}
 });

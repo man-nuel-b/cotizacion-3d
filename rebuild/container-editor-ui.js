@@ -2,6 +2,8 @@ import { CATALOG, CATALOG_BY_CODE, FAMILIES, findCatalog } from './container-cat
 import { WALL_LAYER_OPTIONS, WALL_LAYER_ROLES } from './wall-assembly.js?v=4.21';
 import { CEILING_INTERIOR_CODES } from './ceiling-interior.js?v=4.21.1';
 
+import { openingPlacementLimits } from './construction-integrity.js';
+
 export function installEditor({ THREE, renderer, camera, controls, root, api, state, FACES, FLOOR, syncPanel }) {
   const $ = id => document.getElementById(id);
   const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -122,13 +124,13 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
   zoneDirectionSelect.add(new Option('Horizontal (listones a lo largo)','horizontal'));
   zoneDirectionSelect.add(new Option('Vertical (listones hacia arriba)','vertical'));
   zoneDirectionLabel.appendChild(zoneDirectionSelect);
-  const zoneHeight=document.createElement('p');zoneHeight.id='exterior-zone-height';zoneHeight.className='tiny';
+  const zoneHeight=document.createElement('p');zoneHeight.id='exterior-zone-height';zoneHeight.className='zone-calculation';
   const zoneHint=document.createElement('p');zoneHint.className='tiny';
   zoneHint.textContent='Ejemplo: 6 m² y 3 m de ancho generan un paño de 2 m de alto. Sin duplicar vanos ni otros paños.';
   const zoneApply=document.createElement('button');zoneApply.id='exterior-zone-apply';zoneApply.type='button';
   zoneApply.textContent='Agregar paño de revestimiento';
-  const zoneList=document.createElement('div');zoneList.id='exterior-zone-list';zoneList.className='tiny';
-  const zoneFeedback=document.createElement('p');zoneFeedback.id='exterior-zone-feedback';zoneFeedback.className='tiny';
+  const zoneList=document.createElement('div');zoneList.id='exterior-zone-list';zoneList.className='zone-list';
+  const zoneFeedback=document.createElement('p');zoneFeedback.id='exterior-zone-feedback';zoneFeedback.className='zone-feedback';
   zoneFeedback.setAttribute('role','status');
   const updateZoneHeight=()=>{
     const area=Number(zoneAreaInput.value),w=Number(zoneWidthInput.value);
@@ -323,7 +325,7 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
     const docked = !inspector.hidden;
     const changed = document.body.classList.contains('inspector-docked') !== docked;
     document.body.classList.toggle('inspector-docked', docked);
-    if (changed) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    if (changed) window.dispatchEvent(new Event('resize'));
   }
   function syncInspector(selection) {
     const key = selection ? selection.kind + ':' + selection.id : null;
@@ -351,7 +353,7 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
   $('toggle-catalog-inspector').addEventListener('click', () => {
     const collapsed = document.body.classList.toggle('catalog-collapsed');
     $('toggle-catalog-inspector').textContent = collapsed ? 'Mostrar catálogo' : 'Ocultar catálogo';
-    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    window.dispatchEvent(new Event('resize'));
   });
   // V4.17: accesos seguros a superficies sin depender de un raycast visible.
   document.querySelectorAll('[data-edit-surface]').forEach(button => {
@@ -491,6 +493,7 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
     if (!bounds.width || !bounds.height) return null;
     mouse.set(((event.clientX - bounds.left) / bounds.width) * 2 - 1,
       -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
+    camera.updateMatrixWorld(true);
     raycaster.setFromCamera(mouse, camera); return raycaster;
   }
 
@@ -535,6 +538,7 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
   }
 
   function objectRayPick(ray) {
+    root.updateMatrixWorld(true);
     const hits = ray.intersectObjects(root.children, true);
     for (const hit of hits) {
       const node = hit.object;
@@ -582,9 +586,14 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       if ($('strict-face-lock').checked && (point.y < FLOOR || point.y > FLOOR + state.H || sideU(face, point) < 0 || sideU(face, point) > span)) {
         hint('Colocación rechazada: selecciona una cara válida del contenedor.', true); return;
       }
-      const u = clamp(sideU(face, point) - w / 2, 0, Math.max(0, span - w));
       const type = ['cut-door', 'door-wood', 'door-mdf', 'door-steel'].includes(item.visual) ? 'door' : 'window';
-      const v = type === 'door' ? 0 : clamp(point.y - FLOOR - h / 2, 0, Math.max(0, state.H - h));
+      const limits = openingPlacementLimits(type, span, state.H, w, h);
+      if (limits.maxU < limits.minU || limits.maxV < limits.minV) {
+        hint('El vano no cabe entre esquineros y vigas; reduce sus medidas o cambia de cara.', true);
+        return;
+      }
+      const u = clamp(sideU(face, point) - w / 2, limits.minU, limits.maxU);
+      const v = type === 'door' ? 0 : clamp(point.y - FLOOR - h / 2, limits.minV, limits.maxV);
       const result = api.addOpening({
         type, face, w, h, u, v,
         bars: type === 'window' && $('oBars').checked, catalogCode: code
@@ -1073,10 +1082,9 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       const position = result.axis === 'z' ? result.cx : result.cz;
       hint(`Nuevo tabique colocado en ${cross} = ${position.toFixed(2)} m, dentro de un espacio libre. Puedes moverlo desde Propiedades.`);
     } else {
-      hint('Tabique creado entre paramentos. Selecciónalo para moverlo o añadir una puerta.');
+      hint('Tabique creado entre paramentos. Edita sus medidas, materiales o puertas en la ficha.');
     }
-    // El alta consecutiva debe seguir permitiendo usar el mismo botón sin un panel encima.
-    if (result.ok) hideInspector();
+    // El alta selecciona el tabique y conserva su ficha. Para otra alta, ocultar la ficha explícitamente.
   });
 
   for (const type of ['T', 'L']) {
@@ -1338,8 +1346,12 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
     if (drag?.kind === 'partition') {
       const group = root.children.find(n => n.userData.partitionGroupId === drag.id);
       if (group) group.position.set(drag.x, FLOOR, drag.z);
+    } else if (drag?.kind === 'object') {
+      const object = state.objects.find(o => o.id === drag.id);
+      const group = api.getEntityMeshes().find(n => n.userData.objectId === drag.id);
+      if (object && group) group.position.set(drag.x, FLOOR + object.y, drag.z);
     }
-    controls.enabled = true;
+    if (drag) controls.enabled = drag.controlsWereEnabled;
     if (drag?.pointerId !== undefined && canvas.hasPointerCapture?.(drag.pointerId)) {
       canvas.releasePointerCapture(drag.pointerId);
     }
@@ -1352,9 +1364,9 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
     if (bathPlacementMode || newPartitionPlacement || pendingCode) return;
     const ray = rayFor(event); if (!ray) return;
     const hit = objectRayPick(ray); if (!hit) return;
-    api.selectEntity(hit.kind, hit.id);
-    inspectorDismissedKey = null;
-    inspector.hidden = false;
+    // No acoplar el inspector ni reconstruir la escena mientras el puntero está activo.
+    // La selección se confirma al soltar; el arrastre conserva su sistema de coordenadas.
+    pointerOrigin.hit = hit;
     if (hit.kind === 'partition') {
       const p = state.partitions.find(x => x.id === hit.id);
       // Anclar el plano de arrastre a la altura real del clic evita que un
@@ -1374,10 +1386,14 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
         origClientY: event.clientY, pointerId: event.pointerId, changed: false };
     }
     if (drag) {
+      drag.controlsWereEnabled = controls.enabled;
       controls.enabled = false;
+      // Captura antes de OrbitControls: un gesto no puede mover la cámara y un elemento a la vez.
+      event.preventDefault();
+      event.stopImmediatePropagation();
       canvas.setPointerCapture?.(event.pointerId);
     }
-  });
+  }, { capture: true });
 
   canvas.addEventListener('pointermove', event => {
     if (!drag || !pointerOrigin || event.pointerId !== drag.pointerId) return;
@@ -1416,11 +1432,11 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
   });
 
   function endDrag(cancel = false) {
-    if (!drag) { controls.enabled = true; return false; }
+    if (!drag) return false;
     const prior = drag;
     restoreDrag();
+    if (cancel) { hint('Desplazamiento cancelado.'); return true; }
     if (prior.changed) {
-      if (cancel) { api.selectEntity(prior.kind, prior.id); hint('Desplazamiento cancelado.'); return true; }
       if (prior.kind === 'partition') {
         if (!prior.preview) {
           api.selectEntity('partition', prior.id);
@@ -1441,7 +1457,10 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       }
       return true;
     }
-    return false;
+    // Un clic sin desplazamiento selecciona el elemento al soltar.
+    inspectorDismissedKey = null;
+    api.selectEntity(prior.kind, prior.id);
+    return true;
   }
 
   canvas.addEventListener('pointerup', event => {
@@ -1449,6 +1468,7 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
     if (endDrag()) return;
     if (!pointerOrigin) return;
     const moved = Math.hypot(event.clientX - pointerOrigin.x, event.clientY - pointerOrigin.y) > 7;
+    const hit = pointerOrigin.hit;
     pointerOrigin = null;
     if (moved) return;
     if (newPartitionPlacement) {
@@ -1496,7 +1516,10 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       hint('Piso aplicado en el modelo 3D. ' + result.alert);
       return;
     }
-    if (!pendingCode) return;
+    if (!pendingCode) {
+      if (hit) { inspectorDismissedKey = null; api.selectEntity(hit.kind, hit.id); }
+      return;
+    }
     const ray = rayFor(event); if (ray) placement(pendingCode, ray);
   });
 

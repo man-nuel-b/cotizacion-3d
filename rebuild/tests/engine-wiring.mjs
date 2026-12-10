@@ -17,7 +17,8 @@ test('IDs HTML presentes para controles requeridos por motor e interfaz', () => 
 
 test('Esquineros, muros compartidos y materiales de GPU están integrados en rutas reales', () => {
   const section = engine.slice(engine.indexOf('function validateOpening('), engine.indexOf('/* ============ Puertas y ventanas'));
-  assert.match(section, /validateOpeningCornerClearance\(/);
+  assert.match(section, /validateOpeningFrameClearance\(o, lw, ref\.H\)/);
+  assert.match(code('construction-integrity.js'), /const corner = validateOpeningCornerClearance\(opening, span\)/);
   assert.match(section, /validateOpeningAgainstSharedWalls\(/);
   assert.match(engine, /addSharedWall\(/);
   assert.match(engine, /removeSharedWall\(/);

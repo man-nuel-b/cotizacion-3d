@@ -187,13 +187,39 @@ export const FACES = Object.freeze(['A', 'B', 'C', 'D']);
 
 // Aislamiento preliminar de esquineros, en metros. La verificación final
 // de refuerzos debe realizarla un especialista según el tipo de contenedor.
-export function validateOpeningCornerClearance(opening, span, cornerPostMargin = 0.14) {
+// Metros: dimensiones de representación del marco y vigas del motor 3D.
+// No equivalen a una certificación estructural.
+export const OPENING_FRAME_M = 0.05;
+export const OPENING_SILL_M = 0.03;
+export const OPENING_CORNER_MARGIN_M = 0.14;
+export const OPENING_TOP_RAIL_M = 0.10;
+
+export function openingPlacementLimits(type, span, height, w, h) {
+  const inset = OPENING_CORNER_MARGIN_M + OPENING_FRAME_M;
+  return { minU: inset, maxU: span - inset - w,
+    minV: type === 'window' ? OPENING_FRAME_M + OPENING_SILL_M : 0,
+    maxV: height - OPENING_TOP_RAIL_M - OPENING_FRAME_M - h };
+}
+export function validateOpeningFrameClearance(opening, span, height) {
+  const corner = validateOpeningCornerClearance(opening, span);
+  if (corner) return corner;
+  if (!finite(height) || !finite(opening.v) || !finite(opening.h) || opening.h <= 0)
+    return 'Altura de abertura inválida';
+  const limits = openingPlacementLimits(opening.type, span, height, opening.w, opening.h);
+  if (opening.v < limits.minV - 1e-8 ||
+      (opening.type === 'door' && opening.v > .01 && opening.v < OPENING_FRAME_M - 1e-8))
+    return 'El marco o alféizar invade la viga inferior del contenedor';
+  if (opening.v > limits.maxV + 1e-8)
+    return 'El marco invade la viga superior del contenedor';
+  return null;
+}
+export function validateOpeningCornerClearance(opening, span, cornerPostMargin = OPENING_CORNER_MARGIN_M) {
   if (![opening.u, opening.w, span, cornerPostMargin].every(finite) ||
       opening.w <= 0 || span <= 0 || cornerPostMargin < 0) {
     return 'Dimensiones de abertura o margen de esquinero inválidos';
   }
-  if (opening.u < cornerPostMargin - 1e-8 ||
-      opening.u + opening.w > span - cornerPostMargin + 1e-8) {
+  if (opening.u - OPENING_FRAME_M < cornerPostMargin - 1e-8 ||
+      opening.u + opening.w + OPENING_FRAME_M > span - cornerPostMargin + 1e-8) {
     return 'La abertura y su refuerzo invaden la zona del esquinero estructural ISO';
   }
   return null;
