@@ -1265,3 +1265,43 @@ test('BAT V4.21.1: cielo usa revestimiento INTERIOR bajo cubierta y conserva roo
     assert.deepEqual(errors,[],errors.join('\n'));
   }finally{if(fixture)await close(fixture);}
 });
+
+
+test('V4.21.3: ventana completa dentro de los cuatro perfiles en las cuatro caras', {timeout:180000}, async()=>{
+  let fixture;
+  try {
+    fixture=await prepare();
+    const {page,errors}=fixture;
+    const results=await page.evaluate(()=>{
+      const api=window.Container3D;
+      const {L,W,H}=api.getState();
+      const records=[];
+      for(const face of ['A','B','C','D']){
+        const span=face==='A'||face==='C'?L:W;
+        for(const u of [.19,span-.19-.8]){
+          for(const v of [.08,H-.15-.7]){
+            const added=api.addOpening({type:'window',face,w:.8,h:.7,u,v});
+            if(!added.ok){records.push({face,error:added.error});continue;}
+            const bounds=api.getOpeningRenderedBounds(added.id);
+            records.push({face,span,H,bounds});
+            api.removeOpening(added.id);
+          }
+        }
+      }
+      return records;
+    });
+    assert.equal(results.length,16);
+    for(const r of results){
+      assert.ok(r.bounds,JSON.stringify(r));
+      assert.ok(r.bounds.minHorizontal>=-r.span/2+.14-1e-6,JSON.stringify(r));
+      assert.ok(r.bounds.maxHorizontal<=r.span/2-.14+1e-6,JSON.stringify(r));
+      assert.ok(r.bounds.minY>=.14-1e-6,JSON.stringify(r));
+      assert.ok(r.bounds.maxY<=.14+r.H-.10+1e-6,JSON.stringify(r));
+    }
+    const added=await page.evaluate(()=>window.Container3D.addOpening({type:'window',face:'A',w:1.2,h:1,u:1,v:.08}));
+    assert.equal(added.ok,true,added.error);
+    await page.evaluate(()=>window.Container3D.selectEntity(null));
+    await captureVisualEvidence(page,'07-window-bottom-clearance');
+    assert.deepEqual(errors,[],errors.join('\n'));
+  }finally{if(fixture)await close(fixture);}
+});

@@ -51,7 +51,7 @@ jobs:
         run: node --experimental-default-type=module --test rebuild/tests/editor-smoke.mjs
       - name: Require visual QA evidence
         run: |
-          for name in 01-catalog-window 02-partition-door 03-bath-floor 04-context-inspector 05-electrical-route 06-interior-ceiling; do
+          for name in 01-catalog-window 02-partition-door 03-bath-floor 04-context-inspector 05-electrical-route 06-interior-ceiling 07-window-bottom-clearance; do
             test -s "/tmp/bat-v2-editor-${name}.png" || { echo "Missing visual evidence: ${name}"; exit 1; }
           done
       - uses: actions/upload-artifact@v4

@@ -1050,6 +1050,19 @@ function markChanged(partialObjectsOnly = false) {
 const api = {
   types: Object.keys(TYPES),
   catalog: CATALOG.map(({ code, name, family, mode }) => ({ code, name, family, mode })),
+  getOpeningRenderedBounds(id) {
+    const opening = state.openings.find(o => o.id === id);
+    if (!opening) return null;
+    const wall = walls.find(w => w.face === opening.face);
+    const group = wall?.group.children.find(node => node.isGroup && node.userData.openingId === id);
+    if (!group) return null;
+    group.updateWorldMatrix(true, true);
+    const bounds = new THREE.Box3().setFromObject(group);
+    const long = FACES[opening.face].long;
+    return { minHorizontal: long ? bounds.min.x : bounds.min.z,
+      maxHorizontal: long ? bounds.max.x : bounds.max.z,
+      minY: bounds.min.y, maxY: bounds.max.y };
+  },
   getWallThickness() { return profileCfg.WALL; },
   getInteriorClearance() { return interiorClearance(profileThicknessFor()); },
 
