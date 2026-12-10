@@ -2,6 +2,8 @@ import { CATALOG, CATALOG_BY_CODE, FAMILIES, findCatalog } from './container-cat
 import { WALL_LAYER_OPTIONS, WALL_LAYER_ROLES } from './wall-assembly.js?v=4.21';
 import { CEILING_INTERIOR_CODES } from './ceiling-interior.js?v=4.21.1';
 
+import { openingPlacementLimits } from './construction-integrity.js';
+
 export function installEditor({ THREE, renderer, camera, controls, root, api, state, FACES, FLOOR, syncPanel }) {
   const $ = id => document.getElementById(id);
   const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -584,9 +586,14 @@ export function installEditor({ THREE, renderer, camera, controls, root, api, st
       if ($('strict-face-lock').checked && (point.y < FLOOR || point.y > FLOOR + state.H || sideU(face, point) < 0 || sideU(face, point) > span)) {
         hint('Colocación rechazada: selecciona una cara válida del contenedor.', true); return;
       }
-      const u = clamp(sideU(face, point) - w / 2, 0, Math.max(0, span - w));
       const type = ['cut-door', 'door-wood', 'door-mdf', 'door-steel'].includes(item.visual) ? 'door' : 'window';
-      const v = type === 'door' ? 0 : clamp(point.y - FLOOR - h / 2, 0, Math.max(0, state.H - h));
+      const limits = openingPlacementLimits(type, span, state.H, w, h);
+      if (limits.maxU < limits.minU || limits.maxV < limits.minV) {
+        hint('El vano no cabe entre esquineros y vigas; reduce sus medidas o cambia de cara.', true);
+        return;
+      }
+      const u = clamp(sideU(face, point) - w / 2, limits.minU, limits.maxU);
+      const v = type === 'door' ? 0 : clamp(point.y - FLOOR - h / 2, limits.minV, limits.maxV);
       const result = api.addOpening({
         type, face, w, h, u, v,
         bars: type === 'window' && $('oBars').checked, catalogCode: code

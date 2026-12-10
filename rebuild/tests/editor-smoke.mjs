@@ -167,6 +167,17 @@ test('BAT V2 reforzado: esquineros, zona compartida, cubicación por cara y JSON
       type: 'window', face: 'A', w: 1.2, h: 1, u: 1.0, v: 0.9, bars: false
     }));
     assert.equal(valid.ok, true);
+    const rejectedFrame = await page.evaluate(id => {
+      const api = window.Container3D, before = api.getState();
+      const side = api.updateOpening(id, {u:.14});
+      const top = api.updateOpening(id, {v:before.H-1});
+      const bottom = api.updateOpening(id, {v:0});
+      return {side,top,bottom,unchanged:JSON.stringify(api.getState())===JSON.stringify(before)};
+    }, valid.id);
+    assert.match(rejectedFrame.side.error,/esquinero/);
+    assert.match(rejectedFrame.top.error,/superior/);
+    assert.match(rejectedFrame.bottom.error,/inferior/);
+    assert.equal(rejectedFrame.unchanged,true);
     await revealMainPanel(page);
     await page.locator('#shared-wall-config summary').click();
     await page.locator('#shared-face').selectOption('A');

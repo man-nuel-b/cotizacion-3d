@@ -6,7 +6,7 @@ import {
   interiorClearance, objectAABB, partitionAABB, aabbOverlap,
   resolvePartitionGeometry, resolveRotatedPartition, sanitizeAndClampPartition,
   validateObjectInsideContainer, validatePartitionInsideContainer,
-  validateOpeningCornerClearance,
+  validateOpeningCornerClearance, validateOpeningFrameClearance, openingPlacementLimits,
   checkObjectCollisions, checkPartitionCollisions,
   classifyPartitionJunction, computePartitionJunctions, checkJunctionAgainstDoors,
   reinforcementCodeFor, withOpeningReinforcement,
@@ -438,4 +438,16 @@ test('Cubicación V4.17 identifica exteriores e interiores sin mezclar códigos'
   assert.equal(result.walls.A.interiorLiningAreaM2, state.L * state.H);
   assert.equal(result.walls.B.exteriorLiningAreaM2, 0);
   assert.equal(result.walls.B.interiorLiningAreaM2, 0);
+});
+
+ test('Vanos: marco y alféizar no invaden esquineros ni vigas', () => {
+  const win = {type:'window', u:1, w:1.2, v:.8, h:1};
+  const limits = openingPlacementLimits('window',6,2.5,win.w,win.h);
+  assert.equal(validateOpeningFrameClearance({...win,u:limits.minU,v:limits.minV},6,2.5),null);
+  assert.equal(validateOpeningFrameClearance({...win,u:limits.maxU,v:limits.maxV},6,2.5),null);
+  assert.match(validateOpeningFrameClearance({...win,u:.14},6,2.5),/esquinero/);
+  assert.match(validateOpeningFrameClearance({...win,u:6-1.2-.14},6,2.5),/esquinero/);
+  assert.match(validateOpeningFrameClearance({...win,v:1.4},6,2.5),/superior/);
+  assert.match(validateOpeningFrameClearance({...win,v:.01},6,2.5),/inferior/);
+  assert.equal(validateOpeningFrameClearance({...win,type:'door',v:0,h:2.1},6,2.5),null);
 });

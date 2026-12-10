@@ -7,13 +7,13 @@ import { isCeilingInteriorFinish } from './ceiling-interior.js?v=4.21.1';
 import { WALL_LAYER_COLORS, WALL_LAYER_OPTIONS, sanitizeWallAssemblies, defaultWallAssembly } from './wall-assembly.js?v=4.21';
 import { createObjectModel, makeFinishMaterial } from './container-object-models.js?v=4.18';
 import { validateExteriorZone, sanitizeExteriorZones } from './exterior-finish-zones.js?v=4.18';
-import { installEditor } from './container-editor-ui.js?v=4.21';
+import { installEditor } from './container-editor-ui.js?v=4.21.3';
 import { installElectricalUI, defaultElectricalConfig, sanitizeElectricalConfig } from './electrical-module.js?v=4.20';
 import { createDisposalContext, disposeHierarchy, disposeMaterial, disposeTexture } from './resource-disposal.js';
 import {
   interiorClearance, validateObjectInsideContainer, validatePartitionInsideContainer,
   resolvePartitionGeometry, resolveRotatedPartition, checkObjectCollisions, checkPartitionCollisions, reinforcementCodeFor,
-  withOpeningReinforcement, computeWallTakeoff, validateOpeningCornerClearance,
+  withOpeningReinforcement, computeWallTakeoff, validateOpeningFrameClearance, OPENING_FRAME_M, OPENING_SILL_M,
   validateSharedWallRegion, validateOpeningAgainstSharedWalls,
   validateInteriorDoor, validatePartitionSpecification, PARTITION_LINING_THICKNESS_M,
   classifyPartitionJunction, computePartitionJunctions, checkJunctionAgainstDoors, resolveMagneticPartitionMove, computeFreePartitionSpan,
@@ -341,7 +341,7 @@ function validateOpening(o, excludeId = null, ref = state) {
     const isDoorCatalog = ['cut-door', 'door-wood', 'door-mdf', 'door-steel'].includes(item.visual);
     if ((o.type === 'door') !== isDoorCatalog) return 'La partida no corresponde al tipo de abertura';
   }
-  const cornerError = validateOpeningCornerClearance(o, lw);
+  const cornerError = validateOpeningFrameClearance(o, lw, ref.H);
   if (cornerError) return cornerError;
   const sharedError = validateOpeningAgainstSharedWalls(o, ref.sharedWalls || []);
   if (sharedError) return sharedError;
@@ -357,7 +357,7 @@ function validateOpening(o, excludeId = null, ref = state) {
 function buildOpening(o, lw, m, parent) {
   const { WALL } = profileCfg;
   const g = new THREE.Group();
-  const w = o.w, h = o.h, fb = 0.05, fd = Math.max(0.09, WALL + 0.03);
+  const w = o.w, h = o.h, fb = OPENING_FRAME_M, fd = Math.max(0.09, WALL + 0.03);
   const frameMat = selectedEntity?.kind === 'opening' && selectedEntity.id === o.id ? m.yellow : o.type === 'window' ? m.alu : m.frame;
   g.position.set(o.u + w / 2 - lw / 2, FLOOR + o.v + h / 2, -WALL / 2 + (fd - WALL) / 2);
 
@@ -382,7 +382,7 @@ function buildOpening(o, lw, m, parent) {
     glass.position.z = -0.01;
     g.add(glass);
     if (w > 1) box(0.035, h, 0.05, m.alu, 0, 0, 0, g);
-    box(w + 0.1, 0.03, 0.14, m.alu, 0, -h / 2 - fb - 0.015, 0.03, g);
+    box(w + 2 * fb, OPENING_SILL_M, 0.14, m.alu, 0, -h / 2 - fb - OPENING_SILL_M / 2, 0.03, g);
     if (o.bars) {
       const n = Math.max(2, Math.round(w / 0.12));
       for (let i = 1; i < n; i++) box(0.016, h, 0.016, m.bars, -w / 2 + (w * i) / n, 0, zFront + 0.012, g);
