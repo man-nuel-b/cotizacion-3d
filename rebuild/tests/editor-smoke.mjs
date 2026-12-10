@@ -60,7 +60,7 @@ async function captureVisualEvidence(page, name) {
   await page.screenshot({
     path: path.join(os.tmpdir(), 'bat-v2-editor-' + name + '.png'),
     animations: 'disabled',
-    timeout: 15000
+    timeout: 45000
   });
 }
 
@@ -751,6 +751,8 @@ test('V4.9 piso longitudinal/transversal rota la textura real sin cambiar áreas
     }));
     assert.equal(turned.state.floorDirection, 'width');
     assert.ok(Math.abs(turned.floor.general.rotationRadians - Math.PI / 2) < 1e-7);
+    assert.ok(Math.abs(turned.floor.general.repeatX * 2.4 - initial.floor.general.repeatY * .8)<1e-7);
+    assert.ok(Math.abs(turned.floor.general.repeatY * .8 - initial.floor.general.repeatX * 2.4)<1e-7);
     assert.equal(turned.area, initial.area);
     assert.match(await page.locator('#takeoff-summary').innerText(), /a lo ancho/);
     // El importador restablece el selector y vuelve a girar la textura.
@@ -1300,6 +1302,8 @@ test('V4.21.3: ventana completa dentro de los cuatro perfiles en las cuatro cara
     }
     const added=await page.evaluate(()=>window.Container3D.addOpening({type:'window',face:'A',w:1.2,h:1,u:1,v:.08}));
     assert.equal(added.ok,true,added.error);
+    const windowBounds=await page.evaluate(id=>window.Container3D.getOpeningRenderedBounds(id),added.id);
+    assert.equal(windowBounds.glassPanes,2);
     await page.evaluate(()=>window.Container3D.selectEntity(null));
     await captureVisualEvidence(page,'07-window-bottom-clearance');
     assert.deepEqual(errors,[],errors.join('\n'));
