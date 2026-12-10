@@ -18,7 +18,7 @@ on:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,10 +46,17 @@ jobs:
       - name: Install Chromium
         run: rebuild/node_modules/.bin/playwright install --with-deps chromium
       - name: WebGL editor E2E
+        env:
+          BAT_CAPTURE_VISUAL: '1'
         run: node --experimental-default-type=module --test rebuild/tests/editor-smoke.mjs
+      - name: Require visual QA evidence
+        run: |
+          for name in 01-catalog-window 02-partition-door 03-bath-floor 04-context-inspector 05-electrical-route 06-interior-ceiling; do
+            test -s "/tmp/bat-v2-editor-${name}.png" || { echo "Missing visual evidence: ${name}"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bat-v2-3d-editor-screenshots
           path: /tmp/bat-v2-editor-*.png
-          if-no-files-found: ignore
+          if-no-files-found: warn

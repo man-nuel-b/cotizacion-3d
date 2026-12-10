@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
@@ -48,6 +49,19 @@ async function prepare() {
 async function close({ server, browser }) {
   if (browser) await browser.close();
   if (server) await new Promise(resolve => server.close(resolve));
+}
+
+// Visual QA evidence is opt-in locally and required by the editor CI.
+async function captureVisualEvidence(page, name) {
+  if (process.env.BAT_CAPTURE_VISUAL !== '1') return;
+  await page.locator('#view canvas').waitFor({ state: 'visible' });
+  await page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.screenshot({
+    path: path.join(os.tmpdir(), 'bat-v2-editor-' + name + '.png'),
+    animations: 'disabled',
+    timeout: 15000
+  });
 }
 
 async function revealMainPanel(page) {
@@ -109,6 +123,7 @@ test('BAT V2: catálogo 70 partidas, selección de objetos, edición y exportaci
       return meshes;
     });
     assert.ok(rendered >= 6, 'El WC debe existir como un modelo 3D compuesto por varias mallas');
+    await captureVisualEvidence(page, '01-catalog-window');
     assert.deepEqual(errors, [], errors.join('\n'));
   } finally { if (fixture) await close(fixture); }
 });
@@ -367,6 +382,7 @@ test('BAT V4.4: editor aplica revestimientos A/B y aislación por tabique y desc
     assert.ok(after.totalPartitionLiningAreaM2 > before.totalPartitionLiningAreaM2);
     assert.ok(after.totalPartitionInsulationAreaM2 > before.totalPartitionInsulationAreaM2);
     assert.match(await page.locator('#takeoff-summary').innerText(), /Placas en tabiques/);
+    await captureVisualEvidence(page, '02-partition-door');
     assert.deepEqual(errors, [], errors.join('\n'));
   } finally { if (fixture) await close(fixture); }
 });
@@ -615,6 +631,7 @@ test('UI: piso de baño, área restante, rechazo de dimensiones y borrado', { ti
     assert.ok(Math.abs(actual.area.bathFloorAreaM2 - 2.4) < 1e-8);
     assert.ok(Math.abs(actual.area.floorAreaM2 - actual.area.remainingFloorAreaM2 - 2.4) < 1e-8);
     assert.match(await page.locator('#takeoff-summary').innerText(), /Piso general restante/);
+    await captureVisualEvidence(page, '03-bath-floor');
     await page.locator('#bath-floor-length').fill('100');
     await page.locator('#bath-floor-apply').click();
     assert.match(await page.locator('#bath-floor-message').innerText(), /exceden/);
@@ -969,6 +986,7 @@ test('V4.11: inspector acoplado permite ver el modelo y editar medidas en vivo c
     assert.ok(boxes.viewRight <= boxes.left - 6, 'Inspector nunca cubre el visor 3D');
     assert.equal(boxes.canvasWidth, boxes.viewWidth, 'WebGL adapta su tamaño al área de trabajo');
     assert.equal(boxes.catalogVisible, true);
+    await captureVisualEvidence(page, '04-context-inspector');
 
     await page.locator('#prop-x').fill('1.2');
     await page.waitForFunction(() => Math.abs(window.Container3D.getState().partitions[0].cx - 1.2) < 1e-9);
@@ -1139,6 +1157,7 @@ test('BAT V4.20: ruta eléctrica manual con circuito y longitudes persistentes',
     assert.equal(value.electrical.routes?.length,1);
     assert.equal(value.electrical.routes[0].circuitId,'C2');
     assert.match(await page.locator('#electric-route-summary').innerText(),/ducto/);
+    await captureVisualEvidence(page, '05-electrical-route');
     await page.locator('#electric-route-waypoints').fill('0, 2.20, -0.60');
     await page.locator('#electric-route-save').click();
     value=await page.evaluate(()=>window.Container3D.getState());
@@ -1215,6 +1234,7 @@ test('BAT V4.21.1: cielo usa revestimiento INTERIOR bajo cubierta y conserva roo
     assert.ok(detail.ceiling.yM<detail.ceiling.roofTopM);
     assert.equal(detail.takeoff.ceilingInterior.byCodeM2.P30,detail.state.L*detail.state.W);
     assert.ok(Math.abs(detail.roof.maxY-baseline.maxY)<.001);
+    await captureVisualEvidence(page, '06-interior-ceiling');
     const rejected=await page.evaluate(()=>window.Container3D.setCeilingInteriorFinish('P54'));
     assert.equal(rejected.ok,false);
     assert.equal((await page.evaluate(()=>window.Container3D.getState())).finishes.ceiling,'P30');
